@@ -1,0 +1,14 @@
+{
+  "id": "/Mega-escala/",
+  "name": "Mega Escala | Mega Church",
+  "short_name": "Mega Escala",
+  "description": "Gerenciamento de escalas da Mega Church.",
+  "lang": "pt-BR",
+  "start_url": "/Mega-escala/",
+  "scope": "/Mega-escala/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#090909",
+  "theme_color": "#090909",
+  "icons": [{ "src": "/Mega-escala/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
