@@ -99,3 +99,11 @@ em{font-style:normal;color:var(--orange)}
 .reset-scope li{margin:5px 0}
 .danger-button{background:#9f342c!important;border-color:#9f342c!important}
 @media(max-width:620px){.function-create-row{align-items:stretch;flex-direction:column}.function-create-row button{width:100%}}
+
+/* Confirmação de presença nas escalas publicadas */
+.published-people-list{display:grid;gap:8px;min-width:0;flex:1}
+.published-person{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+.published-person>span:first-child{display:flex;align-items:center;gap:6px;color:var(--muted,#ccc);font-size:13px}
+.published-person .status-pill{white-space:nowrap}
+.published-person .secondary-button{white-space:nowrap}
+@media(max-width:650px){.published-position-list>div{align-items:flex-start;flex-direction:column}.published-person{justify-content:flex-start}.published-person>span:first-child{text-align:left}}
