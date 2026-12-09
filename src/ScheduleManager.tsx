@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { CalendarPlus, RefreshCw, Users, ClipboardList, Send, Trash2, AlertCircle, CheckCircle2, WandSparkles, Plus, X, Repeat, ShieldCheck } from 'lucide-react'
+import { CalendarPlus, RefreshCw, Users, ClipboardList, Send, Trash2, AlertCircle, CheckCircle2, WandSparkles, Plus, X, Repeat, ShieldCheck, Pencil, UserX } from 'lucide-react'
 import { supabase } from './lib/supabase'
 
 type ChurchFunction = { id:string; name:string; active:boolean; display_order:number }
@@ -41,6 +41,8 @@ export default function ScheduleManager(){
  const [notice,setNotice]=useState('')
  const [functionSlots,setFunctionSlots]=useState<Record<string,number>>({})
  const [showQualifications,setShowQualifications]=useState(true)
+ const [newFunctionName,setNewFunctionName]=useState('')
+ const [savingFunction,setSavingFunction]=useState(false)
 
  const loadBase=useCallback(async()=>{
   if(!supabase)return
@@ -239,6 +241,42 @@ export default function ScheduleManager(){
   const result=checked?await supabase.from('volunteer_qualifications').upsert({user_id:personId,function_id:functionId,qualified:true},{onConflict:'user_id,function_id'}):await supabase.from('volunteer_qualifications').delete().eq('user_id',personId).eq('function_id',functionId)
   if(result.error){setQualifications(previous);setError('Não foi possível salvar a qualificação: '+result.error.message)}
  }
+
+ async function createFunction(e:FormEvent){
+  e.preventDefault();if(!supabase)return
+  const name=newFunctionName.trim().replace(/\\s+/g,' ')
+  if(name.length<2||name.length>60){setError('O nome da função deve ter entre 2 e 60 caracteres.');return}
+  if(functions.some(f=>f.name.trim().toLocaleLowerCase('pt-BR')===name.toLocaleLowerCase('pt-BR'))){setError('Já existe uma função com esse nome.');return}
+  setSavingFunction(true);setError('');setNotice('')
+  const nextOrder=Math.max(0,...functions.map(f=>f.display_order||0))+1
+  const {error:e}=await supabase.from('church_functions').insert({name,description:null,active:true,display_order:nextOrder})
+  if(e)setError('Não foi possível cadastrar a função: '+e.message)
+  else{setNewFunctionName('');setNotice('Função cadastrada. Agora marque as qualificações da equipe.');await loadBase()}
+  setSavingFunction(false)
+ }
+ async function renameFunction(fn:ChurchFunction){
+  if(!supabase)return
+  const name=prompt('Novo nome da função:',fn.name)?.trim().replace(/\\s+/g,' ')
+  if(!name||name===fn.name)return
+  if(name.length<2||name.length>60){setError('O nome deve ter entre 2 e 60 caracteres.');return}
+  if(functions.some(f=>f.id!==fn.id&&f.name.trim().toLocaleLowerCase('pt-BR')===name.toLocaleLowerCase('pt-BR'))){setError('Já existe uma função com esse nome.');return}
+  setSavingFunction(true);setError('')
+  const {error:e}=await supabase.from('church_functions').update({name}).eq('id',fn.id)
+  if(e)setError('Não foi possível renomear: '+e.message)
+  else{setNotice('Nome da função atualizado.');await loadBase()}
+  setSavingFunction(false)
+ }
+ async function toggleFunction(fn:ChurchFunction){
+  if(!supabase)return
+  const next=!fn.active
+  if(!confirm(next?('Reativar a função '+fn.name+'?'):('Desativar '+fn.name+'? Ela deixará de aparecer em novos eventos e qualificações, mas o histórico será preservado.')))return
+  setSavingFunction(true);setError('')
+  const {error:e}=await supabase.from('church_functions').update({active:next}).eq('id',fn.id)
+  if(e)setError('Não foi possível alterar a função: '+e.message)
+  else{setNotice(next?'Função reativada.':'Função desativada; o histórico foi preservado.');await loadBase()}
+  setSavingFunction(false)
+ }
+
  async function publish(){
   if(!supabase||!selectedEvent)return
   const missing=positions.reduce((n,p)=>n+Math.max(0,p.required_slots-assignments.filter(a=>a.event_position_id===p.id).length),0)
@@ -280,6 +318,11 @@ export default function ScheduleManager(){
     {events.length===0?<div className="empty-state"><CalendarPlus size={25}/><strong>Nenhum evento cadastrado</strong><p>Crie o primeiro evento para começar a montar a escala.</p></div>:<div className="event-list">{events.map(ev=><button key={ev.id} className={'event-item '+(selected===ev.id?'selected':'')} onClick={()=>setSelected(ev.id)}><span className="event-date">{new Date(ev.starts_at).toLocaleDateString('pt-BR',{day:'2-digit',month:'short'})}</span><span className="event-info"><strong>{ev.title}</strong><small>{new Date(ev.starts_at).toLocaleString('pt-BR',{weekday:'short',hour:'2-digit',minute:'2-digit'})} · {ev.status==='published'?'Publicado':ev.status==='draft'?'Rascunho':'Cancelado'}</small></span></button>)}</div>}
    </section>
   </div>
+  <section className="panel qualification-panel function-management-panel">
+   <div className="schedule-section-title"><ShieldCheck size={19}/><div><strong>Funções da equipe</strong><small>Crie qualquer função necessária; não existe limite fixo de câmeras ou postos.</small></div></div>
+   <form className="function-create-row" onSubmit={createFunction}><input value={newFunctionName} onChange={e=>setNewFunctionName(e.target.value)} placeholder="Ex.: Câmera 4, Áudio, Projeção..." maxLength={60} required/><button className="primary-button compact" disabled={savingFunction||!newFunctionName.trim()}><Plus size={15}/> Adicionar função</button></form>
+   <div className="function-admin-list">{functions.slice().sort((a,b)=>a.display_order-b.display_order||a.name.localeCompare(b.name)).map(fn=><div className="function-admin-item" key={fn.id}><span><strong>{fn.name}</strong><small>{fn.active?'Disponível para novas escalas':'Inativa · histórico preservado'}</small></span><div className="user-actions"><button type="button" title="Renomear função" disabled={savingFunction} onClick={()=>renameFunction(fn)}><Pencil size={15}/></button><button type="button" title={fn.active?'Desativar função':'Reativar função'} disabled={savingFunction} onClick={()=>toggleFunction(fn)}>{fn.active?<UserX size={15}/>:<CheckCircle2 size={15}/>}</button></div></div>)}</div>
+  </section>
   <section className="panel qualification-panel"><button className="qualification-toggle" onClick={()=>setShowQualifications(v=>!v)}><span><ShieldCheck size={18}/> Qualificações da equipe</span><span>{showQualifications?'Recolher':'Configurar'}</span></button>{showQualifications&&<><p>Marque em quais funções cada Servo do Senhor está habilitado. O gerador só escala pessoas qualificadas.</p>{people.length===0?<div className="empty-state"><Users size={22}/><strong>Nenhum Servo do Senhor cadastrado</strong></div>:<div className="qualification-table-wrap"><table className="qualification-table"><thead><tr><th>Servo do Senhor</th>{functions.filter(f=>f.active).map(f=><th key={f.id}>{f.name}</th>)}</tr></thead><tbody>{people.map(person=><tr key={person.id}><td>{person.full_name}</td>{functions.filter(f=>f.active).map(f=><td key={f.id}><input aria-label={person.full_name+' - '+f.name} type="checkbox" checked={qualificationSet.has(person.id+':'+f.id)} onChange={e=>toggleQualification(person.id,f.id,e.target.checked)}/></td>)}</tr>)}</tbody></table></div>}</>}</section>
   {selectedEvent&&<section className="panel event-detail"><div className="event-detail-head"><div><span className="eyebrow">REVISÃO DA ESCALA</span><h3>{selectedEvent.title}</h3><p>{new Date(selectedEvent.starts_at).toLocaleString('pt-BR',{dateStyle:'full',timeStyle:'short'})} até {new Date(selectedEvent.ends_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</p></div><div className="event-detail-actions"><span className={'status-pill '+(selectedEvent.status==='published'?'status-active':'status-off')}>{selectedEvent.status==='published'?'Publicado':'Rascunho'}</span><button className="secondary-button compact" onClick={generateSelected} disabled={busy||selectedEvent.status==='published'}><WandSparkles size={15}/> Gerar/recompor</button><button className="primary-button compact" onClick={publish} disabled={busy||selectedEvent.status==='published'}><Send size={15}/> Publicar</button><button className="user-actions button-delete" onClick={deleteEvent} disabled={busy}><Trash2 size={15}/></button></div></div>
    <div className="position-list"><div className="position-list-head"><strong>Distribuição automática</strong><small>O sistema considera qualificação, indisponibilidade, conflito no mesmo evento e equilíbrio mensal. Vagas sem candidato elegível permanecem abertas.</small></div>
