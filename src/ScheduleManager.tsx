@@ -10,6 +10,7 @@ type Assignment = { id:string; event_id:string; event_position_id:string; volunt
 type Qualification = { user_id:string; function_id:string; qualified:boolean }
 type Availability = { user_id:string; available_date:string; period:string; is_available:boolean }
 type RecurringRule = { user_id:string; weekday:number; period:string; is_available:boolean }
+type RecurrencePattern = { id:string; title:string; start:string; end:string; weekdays:number[] }
 
 const weekdayOptions=[{value:0,label:'Dom'},{value:1,label:'Seg'},{value:2,label:'Ter'},{value:3,label:'Qua'},{value:4,label:'Qui'},{value:5,label:'Sex'},{value:6,label:'Sáb'}]
 const dateKey=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
@@ -28,6 +29,7 @@ export default function ScheduleManager(){
  const [fromDate,setFromDate]=useState(dateKey(new Date()))
  const [toDate,setToDate]=useState(dateKey(new Date(Date.now()+30*86400000)))
  const [weekdays,setWeekdays]=useState<number[]>([0])
+ const [extraPatterns,setExtraPatterns]=useState<RecurrencePattern[]>([])
  const [extraDates,setExtraDates]=useState<string[]>([])
  const [extraDate,setExtraDate]=useState('')
  const [start,setStart]=useState('19:00')
@@ -74,14 +76,27 @@ export default function ScheduleManager(){
  const functionMap=useMemo(()=>new Map(functions.map(f=>[f.id,f.name])),[functions])
  const qualificationSet=useMemo(()=>new Set(qualifications.filter(q=>q.qualified).map(q=>q.user_id+':'+q.function_id)),[qualifications])
 
- function buildDates(){
-  if(!fromDate||!toDate||toDate<fromDate)throw new Error('A data final precisa ser igual ou posterior à inicial.')
-  const dates=new Set<string>(extraDates)
-  if(weekdays.length){
+ function datesForDays(days:number[]){
+  const dates:string[]=[]
+  if(days.length){
    const cursor=new Date(fromDate+'T12:00:00'),last=new Date(toDate+'T12:00:00')
-   while(cursor<=last){if(weekdays.includes(cursor.getDay()))dates.add(dateKey(cursor));cursor.setDate(cursor.getDate()+1)}
+   while(cursor<=last){if(days.includes(cursor.getDay()))dates.push(dateKey(cursor));cursor.setDate(cursor.getDate()+1)}
   }
-  return [...dates].filter(d=>d>=fromDate&&d<=toDate).sort()
+  return dates
+ }
+ function buildEventSpecs(){
+  if(!fromDate||!toDate||toDate<fromDate)throw new Error('A data final precisa ser igual ou posterior à inicial.')
+  const specs:{date:string;title:string;start:string;end:string}[]=[]
+  if(!title.trim()||!start||!end||end<=start)throw new Error('Confira o nome e os horários da primeira programação.')
+  const primaryDates=new Set([...datesForDays(weekdays),...extraDates.filter(d=>d>=fromDate&&d<=toDate)])
+  for(const date of [...primaryDates].sort())specs.push({date,title:title.trim(),start,end})
+  for(const pattern of extraPatterns){
+   if(!pattern.title.trim()||!pattern.start||!pattern.end||pattern.end<=pattern.start)throw new Error('Confira o nome e os horários de cada programação adicional.')
+   for(const date of datesForDays(pattern.weekdays))specs.push({date,title:pattern.title.trim(),start:pattern.start,end:pattern.end})
+  }
+  const unique=new Map<string,{date:string;title:string;start:string;end:string}>()
+  for(const spec of specs)unique.set([spec.date,spec.title,spec.start,spec.end].join('|'),spec)
+  return [...unique.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.start.localeCompare(b.start))
  }
  async function generateAssignments(eventRows:EventRow[]){
   if(!supabase||!eventRows.length)return
@@ -177,20 +192,20 @@ export default function ScheduleManager(){
   e.preventDefault();if(!supabase)return
   if(!title.trim()||!start||!end){setError('Preencha o nome e os horários.');return}
   if(end<=start){setError('O horário de término precisa ser posterior ao início.');return}
-  let dates:string[]
-  try{dates=buildDates()}catch(err){setError(err instanceof Error?err.message:'Datas inválidas.');return}
-  if(!dates.length){setError('Selecione pelo menos um dia da semana ou uma data avulsa.');return}
-  if(dates.length>100){setError('Selecione no máximo 100 datas por lote.');return}
+  let specs:{date:string;title:string;start:string;end:string}[]
+  try{specs=buildEventSpecs()}catch(err){setError(err instanceof Error?err.message:'Datas inválidas.');return}
+  if(!specs.length){setError('Selecione pelo menos um dia da semana ou uma data avulsa.');return}
+  if(specs.length>100){setError('Selecione no máximo 100 eventos por lote.');return}
   setBusy(true);setError('');setNotice('')
   try{
    const {data:auth}=await supabase.auth.getUser()
-   const rows=dates.map(d=>({title:title.trim(),description:description.trim()||null,starts_at:new Date(d+'T'+start+':00').toISOString(),ends_at:new Date(d+'T'+end+':00').toISOString(),created_by:auth.user?.id??null}))
+   const rows=specs.map(s=>({title:s.title,description:description.trim()||null,starts_at:new Date(s.date+'T'+s.start+':00').toISOString(),ends_at:new Date(s.date+'T'+s.end+':00').toISOString(),created_by:auth.user?.id??null}))
    const {data:created,error:e1}=await supabase.from('events').insert(rows).select('id,title,description,starts_at,ends_at,status')
    if(e1)throw e1
    const allPositions=(created??[]).flatMap(ev=>functions.map(f=>({event_id:ev.id,function_id:f.id,required_slots:1,priority:f.display_order||100})))
    if(allPositions.length){const {error:e2}=await supabase.from('event_positions').insert(allPositions);if(e2)throw e2}
    const generated=await generateAssignments((created??[]) as EventRow[])
-   setTitle('');setDescription('');setExtraDates([]);setNotice(`${dates.length} evento(s) criado(s); ${generated?.assigned??0} pessoa(s) escalada(s) automaticamente. ${generated?.missing??0} vaga(s) continuam abertas.`)
+   setTitle('');setDescription('');setExtraDates([]);setExtraPatterns([]);setNotice(`${specs.length} evento(s) criado(s); ${generated?.assigned??0} pessoa(s) escalada(s) automaticamente. ${generated?.missing??0} vaga(s) continuam abertas.`)
    await loadBase();if(created?.[0])setSelected(created[0].id)
   }catch(err){setError(err instanceof Error?err.message:'Não foi possível criar e escalar os eventos.')}
   finally{setBusy(false)}
@@ -252,6 +267,8 @@ export default function ScheduleManager(){
      <label>Descrição (opcional)</label><textarea value={description} onChange={e=>setDescription(e.target.value)} placeholder="Informações para a equipe"/>
      <div className="schedule-two"><div><label>De</label><input type="date" value={fromDate} onChange={e=>setFromDate(e.target.value)} required/></div><div><label>Até</label><input type="date" value={toDate} onChange={e=>setToDate(e.target.value)} required/></div></div>
      <div className="weekday-picker"><strong><Repeat size={15}/> Repetir em</strong><div>{weekdayOptions.map(d=><label key={d.value} className={weekdays.includes(d.value)?'weekday-on':''}><input type="checkbox" checked={weekdays.includes(d.value)} onChange={e=>setWeekdays(old=>e.target.checked?[...old,d.value].sort():old.filter(v=>v!==d.value))}/>{d.label}</label>)}</div></div>
+     {extraPatterns.map((pattern,index)=><div className="recurrence-extra" key={pattern.id}><div className="recurrence-extra-head"><strong>Outra programação recorrente</strong><button type="button" onClick={()=>setExtraPatterns(old=>old.filter(p=>p.id!==pattern.id))}><X size={14}/> Remover</button></div><label>Nome do evento</label><input value={pattern.title} onChange={e=>setExtraPatterns(old=>old.map(p=>p.id===pattern.id?{...p,title:e.target.value}:p))} placeholder="Ex.: Culto de quarta-feira"/><div className="weekday-picker"><strong>Dias da semana</strong><div>{weekdayOptions.map(d=><label key={d.value} className={pattern.weekdays.includes(d.value)?'weekday-on':''}><input type="checkbox" checked={pattern.weekdays.includes(d.value)} onChange={e=>setExtraPatterns(old=>old.map(p=>p.id===pattern.id?{...p,weekdays:e.target.checked?[...p.weekdays,d.value].sort():p.weekdays.filter(v=>v!==d.value)}:p))}/>{d.label}</label>)}</div></div><div className="schedule-two"><div><label>Início</label><input type="time" value={pattern.start} onChange={e=>setExtraPatterns(old=>old.map(p=>p.id===pattern.id?{...p,start:e.target.value}:p))}/></div><div><label>Término</label><input type="time" value={pattern.end} onChange={e=>setExtraPatterns(old=>old.map(p=>p.id===pattern.id?{...p,end:e.target.value}:p))}/></div></div></div>)}
+     <button type="button" className="secondary-button add-recurrence" onClick={()=>setExtraPatterns(old=>[...old,{id:String(Date.now()),title:'',start:'19:00',end:'21:00',weekdays:[3]}])}><Plus size={15}/> Adicionar outra recorrência</button>
      <div className="extra-dates"><label>Adicionar datas específicas (opcional)</label><div><input type="date" value={extraDate} min={fromDate} max={toDate} onChange={e=>setExtraDate(e.target.value)}/><button type="button" className="secondary-button" disabled={!extraDate||extraDates.includes(extraDate)} onClick={()=>{setExtraDates(old=>[...old,extraDate].sort());setExtraDate('')}}><Plus size={15}/> Data</button></div>{extraDates.length>0&&<div className="extra-date-chips">{extraDates.map(d=><span key={d}>{new Date(d+'T12:00:00').toLocaleDateString('pt-BR')}<button type="button" onClick={()=>setExtraDates(old=>old.filter(x=>x!==d))}><X size={12}/></button></span>)}</div>}</div>
      <div className="schedule-two"><div><label>Início</label><input type="time" value={start} onChange={e=>setStart(e.target.value)} required/></div><div><label>Término</label><input type="time" value={end} onChange={e=>setEnd(e.target.value)} required/></div></div>
      <button className="primary-button" disabled={busy}>{busy?'Gerando eventos e escala...':'Criar eventos e gerar escala automaticamente'}</button>
