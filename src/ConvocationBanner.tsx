@@ -44,7 +44,7 @@ export default function ConvocationBanner({userId,onOpen}:Props){
     const event=events.find(e=>e.id===a.event_id);if(!event)continue
     const start=new Date(event.starts_at),time=start.getTime()
     if(time<=now.getTime()||time>deadline)continue
-    const item=reminderMap.get(event.id)??{id:event.id,title:event.title,starts_at:event.starts_at,functions:[]}
+    const item:Reminder=reminderMap.get(event.id)??{id:event.id,title:event.title,starts_at:event.starts_at,functions:[]}
     const name=positionMap.get(a.event_position_id)??'Função'
     if(!item.functions.includes(name))item.functions.push(name)
     reminderMap.set(event.id,item)
