@@ -176,6 +176,28 @@ Deno.serve(async (req) => {
     return json({ success: true, preserved_history: true });
   }
 
+  if (action === "update_user_profile") {
+    const userId = String(body.user_id ?? "");
+    const fullName = String(body.full_name ?? "").trim();
+    if (!userId || fullName.length < 3) return json({ error: "Informe um usuário e um nome válido com pelo menos 3 caracteres." }, 400);
+    const { data: target, error: targetError } = await admin.from("profiles")
+      .select("id, role, username").eq("id", userId).single();
+    if (targetError || !target || target.role === "system_admin") {
+      return json({ error: "Usuário não encontrado ou não autorizado para edição." }, 404);
+    }
+    const { error: profileError } = await admin.from("profiles")
+      .update({ full_name: fullName }).eq("id", userId);
+    if (profileError) return json({ error: "Não foi possível atualizar o nome: " + profileError.message }, 400);
+    await admin.from("audit_logs").insert({
+      actor_id: actorId,
+      action: "update_user_profile",
+      entity_type: "profile",
+      entity_id: userId,
+      details: { username: target.username, full_name: fullName },
+    });
+    return json({ success: true });
+  }
+
   if (action === "update_leader_name") {
     if (actor.role !== "system_admin") return json({ error: "Somente o administrador principal pode editar o cadastro do Líder." }, 403);
     const userId = String(body.user_id ?? "");
