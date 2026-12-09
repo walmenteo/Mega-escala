@@ -34,7 +34,19 @@ export default function App(){
  async function invokeAdmin(payload:Record<string,unknown>,headers?:Record<string,string>){
   if(!supabase)throw new Error('Supabase não configurado.')
   const {data,error:e}=await supabase.functions.invoke('account-admin',{body:payload,headers})
-  if(e)throw new Error(e.message)
+  if(e){
+   let detail=e.message
+   const context=(e as {context?:Response}).context
+   if(context){
+    try{
+     const responseBody=await context.clone().json() as {error?:string;message?:string}
+     detail=responseBody.error||responseBody.message||detail
+    }catch{
+     try{const responseText=await context.clone().text();if(responseText.trim())detail=responseText}catch{}
+    }
+   }
+   throw new Error(detail)
+  }
   if(data?.error)throw new Error(data.error)
   return data
  }
