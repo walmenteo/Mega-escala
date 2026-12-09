@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { Activity, Bell, CalendarCheck, CalendarDays, ChevronDown, Church, Cog, Home, LoaderCircle, LockKeyhole, LogOut, Menu, Settings, ShieldCheck, SlidersHorizontal, Users, UserRound, AlertCircle, ArrowRightLeft, Star, Plus, RotateCcw, UserX, Trash2, CheckCircle2, KeyRound } from 'lucide-react'
+import { Bell, CalendarCheck, CalendarDays, ChevronDown, Church, Cog, Home, LoaderCircle, LockKeyhole, LogOut, Menu, Settings, ShieldCheck, Users, UserRound, AlertCircle, ArrowRightLeft, Star, Plus, RotateCcw, UserX, Trash2, CheckCircle2 } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 type Profile = { id:string; full_name:string; username:string|null; role:'system_admin'|'leader'|'volunteer'; active:boolean; must_change_password:boolean }
