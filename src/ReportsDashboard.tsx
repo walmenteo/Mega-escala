@@ -66,7 +66,7 @@ export default function ReportsDashboard(){
    return {id:person.id,name:person.full_name,active:person.active,assigned:own.filter(a=>['assigned','confirmed'].includes(a.status)).length,confirmed:own.filter(a=>a.status==='confirmed').length,declined:monthAbsences.filter(a=>a.requester_id===person.id).length}
   }).filter(p=>p.assigned||p.declined).sort((a,b)=>b.assigned-a.assigned||a.name.localeCompare(b.name))
   const functionRows:FunctionMetric[]=functions.map(fn=>{
-   const ps=positions.filter(p=>p.function_id===fn.id),ids=ps.map(p=>p.id),own=assignments.filter(a=>ids.includes(a.event_position_id))
+   const ps=positions.filter(p=>p.function_id===fn.id),ids=ps.map(p=>p.id)
    const slots=ps.reduce((sum,p)=>sum+p.required_slots,0)
    const filledSlots=ps.reduce((sum,p)=>sum+new Set(active.filter(a=>a.event_position_id===p.id).map(a=>a.slot_number)).size,0)
    return {id:fn.id,name:fn.name,required:slots,filled:filledSlots,declined:monthAbsences.filter(a=>{const assignment=assignmentById.get(a.assignment_id);return !!assignment&&ids.includes(assignment.event_position_id)}).length}
