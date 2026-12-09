@@ -139,7 +139,7 @@ export default function ScheduleManager(){
    const date=new Date(ev.starts_at),day=dateKey(date),weekday=date.getDay(),period=periodFor(date),month=day.slice(0,7),dayNumber=Number(day.slice(8,10)),dayPattern=dayNumber%2===0?'even':'odd'
    for(const p of (posData??[]) as {id:string;function_id:string;required_slots:number;priority:number}[]){
     for(let slot=1;slot<=p.required_slots;slot++){
-     if(activeExisting.some(a=>a.event_position_id===p.id&&a.slot_number===slot))continue
+     if(existing.some(a=>a.event_position_id===p.id&&a.slot_number===slot))continue
      const candidates=team.filter(person=>{
       if(used.has(person.id)||!qualified.has(person.id+':'+p.function_id))return false
       if((monthlyCount.get(person.id+':'+month)??0)>=(person.max_monthly_assignments??4))return false
