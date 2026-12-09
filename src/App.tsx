@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
-  Activity, Bell, CalendarCheck, CalendarDays, Check, ChevronDown, Church,
-  CircleHelp, ClipboardList, Clock3, Cog, FileText, Home, LoaderCircle,
+  Activity, Bell, CalendarCheck, CalendarDays, ChevronDown, Church,
+  ClipboardList, Cog, Home, LoaderCircle,
   LockKeyhole, LogOut, Mail, Menu, Settings, ShieldCheck, SlidersHorizontal,
-  Users, UserRound, X, AlertCircle, ArrowRightLeft, Star,
+  Users, UserRound, AlertCircle, ArrowRightLeft, Star,
 } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
@@ -166,7 +166,7 @@ export default function App() {
         </nav>
         <div className="sidebar-verse">
           <Star size={15} />
-          <p“>Cada um exerça o dom que recebeu para servir os outros.</p>
+          <p>“Cada um exerça o dom que recebeu para servir os outros.”</p>
           <span>1 Pedro 4:10</span>
         </div>
         <div className="sidebar-bottom"><span className="online-dot" /> Sistema conectado</div>
