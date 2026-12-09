@@ -83,3 +83,19 @@ em{font-style:normal;color:var(--orange)}
 @media(max-width:600px){.function-choice-grid{grid-template-columns:1fr}.published-event-card{padding:12px;gap:10px}.published-position-list>div{align-items:flex-start;flex-direction:column}.published-position-list span{text-align:left}}
 
 .new-user-competencies{margin:12px 0;padding:13px;border:1px solid var(--border,#343434);border-radius:12px}.new-user-competencies>p{font-size:12px;color:var(--muted,#aaa)}.availability-day-group{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:9px 0;border-bottom:1px solid var(--border,#343434)}.availability-day-group>strong{min-width:130px}.availability-day-group>span{display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:8px;background:rgba(255,255,255,.04);font-size:12px}.availability-day-group button{border:0;background:transparent;color:inherit;padding:2px}
+
+
+/* Gestão de funções personalizadas e zona de segurança administrativa. */
+.function-management-panel{margin-top:18px}
+.function-create-row{display:flex;gap:10px;align-items:center;margin:16px 0}
+.function-create-row input{flex:1;min-width:0}
+.function-admin-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:9px}
+.function-admin-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--border,rgba(255,255,255,.1));border-radius:12px;background:rgba(255,255,255,.025)}
+.function-admin-item>span{display:grid;gap:4px;min-width:0}
+.function-admin-item strong{overflow-wrap:anywhere}
+.function-admin-item small{color:var(--muted,#999);font-size:12px}
+.reset-environment-panel{margin-top:22px;border:1px solid rgba(225,95,75,.35)}
+.reset-scope{margin:12px 0 18px;padding-left:20px;color:var(--muted,#aaa);line-height:1.65}
+.reset-scope li{margin:5px 0}
+.danger-button{background:#9f342c!important;border-color:#9f342c!important}
+@media(max-width:620px){.function-create-row{align-items:stretch;flex-direction:column}.function-create-row button{width:100%}}
