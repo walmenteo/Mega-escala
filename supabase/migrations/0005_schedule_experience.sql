@@ -12,6 +12,9 @@ set description = excluded.description,
     active = true,
     display_order = excluded.display_order;
 
+-- A lista operacional fica padronizada nas quatro funções da MEGA CHURCH.
+update public.church_functions set active = false where name not in ('Torre', 'Câmera 1', 'Câmera 2', 'Câmera 3');
+
 -- Regras mensais recorrentes: dias pares ou ímpares, com período configurável.
 create table if not exists public.volunteer_monthly_rules (
   id uuid primary key default gen_random_uuid(),
