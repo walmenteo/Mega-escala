@@ -39,9 +39,13 @@ export default function ReportsDashboard(){
    if(ae){setError('Não foi possível carregar as designações: '+ae.message);setLoading(false);return}
    assignmentRows=(ar??[]) as Assignment[]
   }else positionRows=[]
-  const {data:absenceData,error:absenceError}=await supabase.from('absence_requests').select('id,assignment_id,requester_id,status')
-  if(absenceError){setError('Não foi possível carregar as recusas: '+absenceError.message);setLoading(false);return}
-  setEvents(eventRows);setPositions(positionRows);setAssignments(assignmentRows);setAbsences((absenceData??[]) as AbsenceRow[])
+  let absenceRows:AbsenceRow[]=[]
+  if(assignmentRows.length){
+   const {data:absenceData,error:absenceError}=await supabase.from('absence_requests').select('id,assignment_id,requester_id,status').in('assignment_id',assignmentRows.map(a=>a.id))
+   if(absenceError){setError('Não foi possível carregar as recusas: '+absenceError.message);setLoading(false);return}
+   absenceRows=(absenceData??[]) as AbsenceRow[]
+  }
+  setEvents(eventRows);setPositions(positionRows);setAssignments(assignmentRows);setAbsences(absenceRows)
   setPeople((pe.data??[]) as Person[]);setFunctions((fn.data??[]) as ChurchFunction[])
   setLoading(false)
  },[month])
@@ -65,7 +69,7 @@ export default function ReportsDashboard(){
    const ps=positions.filter(p=>p.function_id===fn.id),ids=ps.map(p=>p.id),own=assignments.filter(a=>ids.includes(a.event_position_id))
    const slots=ps.reduce((sum,p)=>sum+p.required_slots,0)
    const filledSlots=ps.reduce((sum,p)=>sum+new Set(active.filter(a=>a.event_position_id===p.id).map(a=>a.slot_number)).size,0)
-   return {id:fn.id,name:fn.name,required:slots,filled:filledSlots,declined:monthAbsences.filter(a=>a.requester_id===person.id).length}
+   return {id:fn.id,name:fn.name,required:slots,filled:filledSlots,declined:monthAbsences.filter(a=>{const assignment=assignmentById.get(a.assignment_id);return !!assignment&&ids.includes(assignment.event_position_id)}).length}
   }).filter(f=>f.required||f.declined).sort((a,b)=>b.required-a.required)
   return {eventCount:events.length,required,filled,vacancies,confirmed,waiting,declined,pending,confirmationRate:percent(confirmed,confirmed+waiting),people:personRows,functions:functionRows,maxPerson:Math.max(1,...personRows.map(p=>p.assigned))}
  },[absences,assignments,events,functions,people,positions])
