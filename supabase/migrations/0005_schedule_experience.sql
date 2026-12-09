@@ -29,6 +29,7 @@ create table if not exists public.volunteer_monthly_rules (
 );
 
 alter table public.volunteer_monthly_rules enable row level security;
+grant select, insert, update, delete on public.volunteer_monthly_rules to authenticated;
 drop policy if exists "monthly_rules_read_own_or_leader" on public.volunteer_monthly_rules;
 create policy "monthly_rules_read_own_or_leader"
 on public.volunteer_monthly_rules for select to authenticated
