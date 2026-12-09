@@ -40,7 +40,6 @@ export default function ScheduleManager(){
  const [error,setError]=useState('')
  const [notice,setNotice]=useState('')
  const [functionSlots,setFunctionSlots]=useState<Record<string,number>>({})
- const [showQualifications,setShowQualifications]=useState(true)
  const [newFunctionName,setNewFunctionName]=useState('')
  const [savingFunction,setSavingFunction]=useState(false)
 
@@ -234,13 +233,6 @@ export default function ScheduleManager(){
   const {error:e}=await supabase.from('event_positions').update({required_slots:qty}).eq('id',position.id)
   if(e){setError('Não foi possível salvar a quantidade de vagas: '+e.message);await loadSelected(selected)}
  }
- async function toggleQualification(personId:string,functionId:string,checked:boolean){
-  if(!supabase)return
-  const previous=qualifications
-  setQualifications(old=>checked?[...old.filter(q=>!(q.user_id===personId&&q.function_id===functionId)),{user_id:personId,function_id:functionId,qualified:true}]:old.filter(q=>!(q.user_id===personId&&q.function_id===functionId)))
-  const result=checked?await supabase.from('volunteer_qualifications').upsert({user_id:personId,function_id:functionId,qualified:true},{onConflict:'user_id,function_id'}):await supabase.from('volunteer_qualifications').delete().eq('user_id',personId).eq('function_id',functionId)
-  if(result.error){setQualifications(previous);setError('Não foi possível salvar a qualificação: '+result.error.message)}
- }
 
  async function createFunction(e:FormEvent){
   e.preventDefault();if(!supabase)return
@@ -251,7 +243,7 @@ export default function ScheduleManager(){
   const nextOrder=Math.max(0,...functions.map(f=>f.display_order||0))+1
   const {error:insertError}=await supabase.from('church_functions').insert({name,description:null,active:true,display_order:nextOrder})
   if(insertError)setError('Não foi possível cadastrar a função: '+insertError.message)
-  else{setNewFunctionName('');setNotice('Função cadastrada. Agora marque as qualificações da equipe.');await loadBase()}
+  else{setNewFunctionName('');setNotice('Função cadastrada. Defina a qualificação no cadastro ou edição de cada Servo do Senhor.');await loadBase()}
   setSavingFunction(false)
  }
  async function renameFunction(fn:ChurchFunction){
@@ -276,6 +268,28 @@ export default function ScheduleManager(){
   const {error:e}=await supabase.from('church_functions').update({active:next}).eq('id',fn.id)
   if(e)setError('Não foi possível alterar a função: '+e.message)
   else{setNotice(next?'Função reativada.':'Função desativada; o histórico foi preservado.');await loadBase()}
+  setSavingFunction(false)
+ }
+
+ async function deleteFunction(fn:ChurchFunction){
+  if(!supabase)return
+  if(['torre','câmera 1','câmera 3'].includes(fn.name.trim().toLocaleLowerCase('pt-BR'))){
+   setError('As três funções padrão não podem ser excluídas.');return
+  }
+  if(!confirm('Excluir permanentemente a função "'+fn.name+'"? Essa ação não poderá ser desfeita.'))return
+  setSavingFunction(true);setError('');setNotice('')
+  const {count,error:checkError}=await supabase.from('event_positions').select('id',{count:'exact',head:true}).eq('function_id',fn.id)
+  if(checkError){setError('Não foi possível verificar o histórico da função: '+checkError.message);setSavingFunction(false);return}
+  if((count??0)>0){
+   setError('Essa função já foi usada em uma escala ou evento. Ela não pode ser excluída para preservar o histórico. Ela ficará oculta da lista de funções ativas.')
+   const {error:deactivateError}=await supabase.from('church_functions').update({active:false}).eq('id',fn.id)
+   if(deactivateError)setError('Não foi possível ocultar a função: '+deactivateError.message)
+   else await loadBase()
+   setSavingFunction(false);return
+  }
+  const {error:deleteError}=await supabase.from('church_functions').delete().eq('id',fn.id)
+  if(deleteError)setError('Não foi possível excluir a função: '+deleteError.message)
+  else{setNotice('Função excluída permanentemente.');await loadBase()}
   setSavingFunction(false)
  }
 
@@ -323,9 +337,9 @@ export default function ScheduleManager(){
   <section className="panel qualification-panel function-management-panel">
    <div className="schedule-section-title"><ShieldCheck size={19}/><div><strong>Funções da equipe</strong><small>Crie qualquer função necessária; não existe limite fixo de câmeras ou postos.</small></div></div>
    <form className="function-create-row" onSubmit={createFunction}><input value={newFunctionName} onChange={e=>setNewFunctionName(e.target.value)} placeholder="Ex.: Câmera 4, Áudio, Projeção..." maxLength={60} required/><button className="primary-button compact" disabled={savingFunction||!newFunctionName.trim()}><Plus size={15}/> Adicionar função</button></form>
-   <div className="function-admin-list">{functions.filter(f=>f.name.trim().toLocaleLowerCase('pt-BR')!=='câmera 2').slice().sort((a,b)=>a.display_order-b.display_order||a.name.localeCompare(b.name)).map(fn=><div className="function-admin-item" key={fn.id}><span><strong>{fn.name}</strong><small>{fn.active?'Disponível para novas escalas':'Inativa · histórico preservado'}</small></span><div className="user-actions"><button type="button" title="Renomear função" disabled={savingFunction} onClick={()=>renameFunction(fn)}><Pencil size={15}/></button><button type="button" title={fn.active?'Desativar função':'Reativar função'} disabled={savingFunction} onClick={()=>toggleFunction(fn)}>{fn.active?<UserX size={15}/>:<CheckCircle2 size={15}/>}</button></div></div>)}</div>
+   <div className="function-admin-list">{functions.filter(f=>f.active&&f.name.trim().toLocaleLowerCase('pt-BR')!=='câmera 2').slice().sort((a,b)=>a.display_order-b.display_order||a.name.localeCompare(b.name)).map(fn=><div className="function-admin-item" key={fn.id}><span><strong>{fn.name}</strong><small>Disponível para novas escalas</small></span><div className="user-actions"><button type="button" title="Renomear função" disabled={savingFunction} onClick={()=>renameFunction(fn)}><Pencil size={15}/></button><button type="button" title="Desativar função" disabled={savingFunction} onClick={()=>toggleFunction(fn)}><UserX size={15}/></button><button type="button" title="Excluir permanentemente" disabled={savingFunction} onClick={()=>deleteFunction(fn)}><Trash2 size={15}/></button></div></div>)}</div>
   </section>
-  <section className="panel qualification-panel"><button className="qualification-toggle" onClick={()=>setShowQualifications(v=>!v)}><span><ShieldCheck size={18}/> Qualificações da equipe</span><span>{showQualifications?'Recolher':'Configurar'}</span></button>{showQualifications&&<><p>Marque em quais funções cada Servo do Senhor está habilitado. O gerador só escala pessoas qualificadas.</p>{people.length===0?<div className="empty-state"><Users size={22}/><strong>Nenhum Servo do Senhor cadastrado</strong></div>:<div className="qualification-table-wrap"><table className="qualification-table"><thead><tr><th>Servo do Senhor</th>{functions.filter(f=>f.active).map(f=><th key={f.id}>{f.name}</th>)}</tr></thead><tbody>{people.map(person=><tr key={person.id}><td>{person.full_name}</td>{functions.filter(f=>f.active).map(f=><td key={f.id}><input aria-label={person.full_name+' - '+f.name} type="checkbox" checked={qualificationSet.has(person.id+':'+f.id)} onChange={e=>toggleQualification(person.id,f.id,e.target.checked)}/></td>)}</tr>)}</tbody></table></div>}</>}</section>
+
   {selectedEvent&&<section className="panel event-detail"><div className="event-detail-head"><div><span className="eyebrow">REVISÃO DA ESCALA</span><h3>{selectedEvent.title}</h3><p>{new Date(selectedEvent.starts_at).toLocaleString('pt-BR',{dateStyle:'full',timeStyle:'short'})} até {new Date(selectedEvent.ends_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</p></div><div className="event-detail-actions"><span className={'status-pill '+(selectedEvent.status==='published'?'status-active':'status-off')}>{selectedEvent.status==='published'?'Publicado':'Rascunho'}</span><button className="secondary-button compact" onClick={generateSelected} disabled={busy||selectedEvent.status==='published'}><WandSparkles size={15}/> Gerar/recompor</button><button className="primary-button compact" onClick={publish} disabled={busy||selectedEvent.status==='published'}><Send size={15}/> Publicar</button><button className="user-actions button-delete" onClick={deleteEvent} disabled={busy}><Trash2 size={15}/></button></div></div>
    <div className="position-list"><div className="position-list-head"><strong>Distribuição automática</strong><small>O sistema considera qualificação, indisponibilidade, conflito no mesmo evento e equilíbrio mensal. Vagas sem candidato elegível permanecem abertas.</small></div>
     {positions.map(p=>{const peopleForPosition=assignments.filter(a=>a.event_position_id===p.id);return <div className="position-card" key={p.id}><div className="position-head"><strong>{functionMap.get(p.function_id)||'Função'}</strong><label>Vagas <input type="number" min="0" max="30" value={p.required_slots} disabled={selectedEvent.status==='published'} onChange={e=>updateSlots(p,Number(e.target.value))}/></label></div>{Array.from({length:p.required_slots},(_,i)=>i+1).map(slot=>{const assigned=peopleForPosition.find(a=>a.slot_number===slot);const person=people.find(x=>x.id===assigned?.volunteer_id);return <div className="assignment-row" key={slot}><span>Vaga {slot}</span><strong className={assigned?'assigned-name':'vacant-name'}>{person?.full_name??(assigned?'Designação registrada':'Vaga em aberto')}</strong></div>})}</div>})}
