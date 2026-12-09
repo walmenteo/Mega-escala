@@ -24,3 +24,10 @@ jobs:
         run: npm install
       - name: Verificar TypeScript e gerar build
         run: npm run build
+      - name: Preparar pacote para Cloudflare Pages
+        uses: actions/upload-artifact@v4
+        with:
+          name: mega-escala-cloudflare-pages
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
