@@ -5,10 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#090909" />
     <meta name="description" content="Mega Escala — gerenciamento inteligente de escalas da Mega Church." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="/Mega-escala/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/Mega-escala/icons/icon.svg" />
+    <link rel="apple-touch-icon" href="/Mega-escala/icons/icon.svg" />
     <title>Mega Escala | Mega Church</title>
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/Mega-escala/sw.js', { scope: '/Mega-escala/' }).catch(() => {})
+        })
+      }
+    </script>
   </body>
 </html>
