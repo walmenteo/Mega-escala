@@ -32,7 +32,13 @@ export default function App(){
   return()=>{alive=false;subscription.unsubscribe()}
  },[])
  useEffect(()=>{if(!supabase)return;let alive=true;supabase.from('church_settings').select('logo_url').eq('id',1).maybeSingle().then(({data})=>{if(alive&&data?.logo_url)setChurchLogoUrl(data.logo_url)});return()=>{alive=false}},[])
- useEffect(()=>{if(!churchLogoUrl)return;document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"],link[rel="apple-touch-icon"]').forEach(link=>{link.href=churchLogoUrl})},[churchLogoUrl])
+ useEffect(()=>{if(!churchLogoUrl||!supabase)return
+  const version=churchLogoUrl.includes('?')?churchLogoUrl.slice(churchLogoUrl.indexOf('?')):''
+  const iconBase=supabase.storage.from('church-branding').getPublicUrl('pwa-icon-192.png').data.publicUrl
+  const appleBase=supabase.storage.from('church-branding').getPublicUrl('pwa-icon-180.png').data.publicUrl
+  document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]').forEach(link=>{link.href=iconBase+version})
+  document.querySelectorAll<HTMLLinkElement>('link[rel="apple-touch-icon"]').forEach(link=>{link.href=appleBase+version})
+ },[churchLogoUrl])
  const loadProfile=useCallback(async()=>{if(!supabase||!session?.user)return
   const {data,error:e}=await supabase.from('profiles').select('id,full_name,username,role,active,must_change_password').eq('id',session.user.id).single()
   if(e){setError('Não foi possível localizar seu perfil. Verifique a migração 0002 e o cadastro.');return}
@@ -56,13 +62,28 @@ export default function App(){
   if(file.size>3*1024*1024){setLogoMessage('A imagem precisa ter no máximo 3 MB.');return}
   setLogoBusy(true);setLogoMessage('')
   try{
+   const bitmap=await createImageBitmap(file)
+   const iconFiles:[number,string][]=[[192,'pwa-icon-192.png'],[512,'pwa-icon-512.png'],[180,'pwa-icon-180.png']]
+   for(const [size,path] of iconFiles){
+    const canvas=document.createElement('canvas');canvas.width=size;canvas.height=size
+    const context=canvas.getContext('2d')
+    if(!context)throw new Error('Não foi possível preparar os ícones do aplicativo.')
+    context.fillStyle='#090909';context.fillRect(0,0,size,size)
+    const scale=Math.min(size*0.78/bitmap.width,size*0.78/bitmap.height)
+    const width=bitmap.width*scale,height=bitmap.height*scale
+    context.drawImage(bitmap,(size-width)/2,(size-height)/2,width,height)
+    const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(result=>result?resolve(result):reject(new Error('Falha ao gerar um ícone PNG.')),'image/png'))
+    const {error:iconError}=await supabase.storage.from('church-branding').upload(path,blob,{upsert:true,contentType:'image/png',cacheControl:'60'})
+    if(iconError)throw iconError
+   }
+   bitmap.close()
    const {error:uploadError}=await supabase.storage.from('church-branding').upload('church-logo',file,{upsert:true,contentType:file.type,cacheControl:'60'})
    if(uploadError)throw uploadError
    const publicUrl=supabase.storage.from('church-branding').getPublicUrl('church-logo').data.publicUrl
    const versionedUrl=publicUrl+'?v='+Date.now()
    const {error:saveError}=await supabase.from('church_settings').upsert({id:1,logo_url:versionedUrl,updated_at:new Date().toISOString(),updated_by:profile.id},{onConflict:'id'})
    if(saveError)throw saveError
-   setChurchLogoUrl(versionedUrl);setLogoMessage('Logotipo atualizado. Ele já aparece na identificação do Mega Escala.')
+   setChurchLogoUrl(versionedUrl);setLogoMessage('Logotipo atualizado. Os ícones do Mega Escala também foram preparados para instalação.')
   }catch(err){setLogoMessage(err instanceof Error?err.message:'Não foi possível enviar o logotipo.')}
   finally{setLogoBusy(false)}
  }
