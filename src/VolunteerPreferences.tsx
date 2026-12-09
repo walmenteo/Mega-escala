@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { CalendarDays, Save, ShieldCheck, Trash2, AlertCircle, ChevronLeft, ChevronRight } from 'lucide-react'
+import { CalendarDays, Save, ShieldCheck, Trash2, AlertCircle, CheckCircle2, ChevronLeft, ChevronRight } from 'lucide-react'
 import { supabase } from './lib/supabase'
 
 type Props={userId:string;fullName:string}
