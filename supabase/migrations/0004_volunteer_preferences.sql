@@ -12,6 +12,9 @@ alter table public.profiles
   add constraint profiles_max_monthly_assignments_check
   check (max_monthly_assignments between 1 and 31);
 
+grant select (max_monthly_assignments, avoid_consecutive_days) on public.profiles to authenticated;
+grant update (max_monthly_assignments, avoid_consecutive_days) on public.profiles to authenticated;
+
 create index if not exists idx_recurring_rules_user_weekday
   on public.volunteer_recurring_rules (user_id, weekday, period);
 
