@@ -142,3 +142,114 @@ em{font-style:normal;color:var(--orange)}
 .convocation-banner>button{display:flex;align-items:center;gap:3px;flex:none;padding:10px 12px;border:1px solid rgba(255,157,57,.45);border-radius:9px;background:rgba(255,145,35,.12);color:#ffc17e;font-size:12px;font-weight:700}
 .decline-panel{margin-bottom:18px}.decline-panel label{display:block;margin:12px 0 6px;color:var(--muted);font-size:12px}.decline-panel textarea{width:100%;padding:12px;border:1px solid #40352b;border-radius:9px;background:#11100f;color:#f4f1ed;resize:vertical}.decline-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:12px}.vacancy-row{padding:9px 0;border-top:1px dashed #51402f}
 @media(max-width:620px){.convocation-banner{align-items:flex-start;flex-wrap:wrap}.convocation-banner>button{margin-left:57px}.decline-actions{flex-wrap:wrap}.decline-actions button{flex:1}}
+
+
+
+/* Experiência mobile: reorganiza o conteúdo em vez de comprimir o desktop */
+@media (max-width:760px){
+  html,body,#root{width:100%;min-width:320px;overflow-x:hidden}
+  body{font-size:14px}
+  .dashboard-shell,.workspace,.page-content{width:100%;min-width:0}
+  .page-content{padding:16px 12px 24px}
+  .topbar{height:60px;padding:0 12px;gap:8px}
+  .topbar-brand strong{font-size:15px}
+  .icon-button{width:37px;height:37px}
+  .hero-banner{min-height:138px;padding:20px 17px;border-radius:13px}
+  .hero-copy{max-width:100%}
+  .hero-copy h1{font-size:clamp(23px,7vw,30px);letter-spacing:-.7px}
+  .hero-copy p{font-size:12px;line-height:1.5}
+  .hero-art{right:-80px;opacity:.2}
+  .section-heading{align-items:flex-start;flex-wrap:wrap;gap:9px;margin:22px 0 13px}
+  .section-heading h2{font-size:18px}
+  .feature-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .feature-card{min-width:0;min-height:148px;padding:13px;border-radius:12px;gap:9px}
+  .feature-card h3{font-size:13px;line-height:1.3}
+  .feature-card p{font-size:10px;line-height:1.4}
+  .feature-icon{width:37px;height:37px}
+  .panel{min-width:0;padding:14px;border-radius:12px}
+  .lower-grid{grid-template-columns:minmax(0,1fr);gap:11px}
+  .app-footer{padding:13px 12px;font-size:9px}
+  .schedule-heading{align-items:stretch;flex-direction:column;gap:10px}
+  .schedule-heading h2{font-size:20px;line-height:1.25}
+  .schedule-heading p{font-size:12px;line-height:1.45}
+  .schedule-refresh{width:100%;justify-content:center}
+  .schedule-layout{grid-template-columns:minmax(0,1fr);gap:12px}
+  .schedule-create,.schedule-events,.event-detail{padding:13px}
+  .schedule-two{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .schedule-form{gap:7px}
+  .schedule-form label,.schedule-function-box label{font-size:12px}
+  .schedule-form input,.schedule-form textarea,.schedule-function-box input,
+  .assignment-row select,.position-head input{min-width:0;font-size:14px}
+  .function-choice-grid{grid-template-columns:minmax(0,1fr)!important}
+  .function-choice{min-width:0;gap:9px}
+  .function-choice input[type=number]{width:58px;flex:none}
+  .event-detail-head{align-items:flex-start;flex-direction:column;gap:12px}
+  .event-detail-actions{width:100%;display:flex;flex-wrap:wrap;gap:8px}
+  .event-detail-actions button{flex:1 1 auto}
+  .position-card{min-width:0}
+  .assignment-row{gap:8px;flex-wrap:wrap}
+  .assignment-row strong{overflow-wrap:anywhere}
+  .published-schedules{gap:13px}
+  .published-event-card{gap:10px;padding:12px;border-radius:12px}
+  .published-event-date{width:45px;min-width:45px;height:56px}
+  .published-event-date strong{font-size:21px}
+  .published-event-content{min-width:0}
+  .published-event-title h3{font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+  .published-event-title p{font-size:11px;line-height:1.5;gap:4px}
+  .published-position-list>div{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:10px}
+  .published-position-list>div>strong{font-size:13px}
+  .published-people-list{width:100%;gap:9px}
+  .published-person{width:100%;display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;gap:7px;padding:8px 0;border-top:1px solid #302a25}
+  .published-person>span:first-child{font-size:12px;line-height:1.4;text-align:left}
+  .published-person .status-pill{justify-self:start}
+  .published-person button{width:100%;white-space:normal;min-height:42px}
+  .decline-panel{padding:13px}
+  .decline-panel textarea{font:14px/1.45 'DM Sans',sans-serif;min-height:90px}
+  .decline-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .decline-actions button{width:100%;min-width:0;white-space:normal}
+  .notification-inbox{padding:13px}
+  .panel-heading{align-items:stretch;gap:10px;margin-bottom:13px}
+  .panel-heading h2{font-size:19px}
+  .panel-heading p{font-size:12px;line-height:1.45}
+  .notification-tools{width:100%;justify-content:flex-start}
+  .notification-tools .secondary-button{flex:1;white-space:normal}
+  .notification-list{gap:8px}
+  .notification-item{display:grid;grid-template-columns:34px minmax(0,1fr);gap:9px;padding:11px}
+  .notification-icon{width:34px;height:34px}
+  .notification-copy{min-width:0;width:100%}
+  .notification-title-row{align-items:flex-start;gap:6px}
+  .notification-title-row strong{font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+  .notification-copy p{margin:5px 0 7px;font-size:12px;line-height:1.45;letter-spacing:0;overflow-wrap:anywhere;word-break:normal}
+  .notification-copy time{font-size:10px}
+  .notification-read-button{grid-column:2;justify-self:start;margin:0;padding:7px 10px}
+  .convocation-banner{display:grid;grid-template-columns:38px minmax(0,1fr);gap:10px;padding:13px;margin-bottom:17px}
+  .convocation-symbol{width:38px;height:38px}
+  .convocation-copy strong{font-size:14px}
+  .convocation-copy p{font-size:12px;line-height:1.45}
+  .convocation-copy small{font-size:10px;line-height:1.4}
+  .convocation-banner>button{grid-column:2;width:100%;justify-content:center;margin:0;min-height:40px}
+  .admin-heading,.bootstrap-panel,.bootstrap-finish{align-items:stretch;flex-direction:column;gap:10px}
+  .admin-heading h2{font-size:19px}
+  .admin-heading .primary-button,.bootstrap-panel .primary-button,.bootstrap-finish .secondary-button{width:100%;white-space:normal}
+  .create-user-form{max-width:none;padding:13px}
+  .user-table-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .user-table{min-width:530px}
+  .center-screen{padding:16px}
+  .auth-card{padding:23px 18px;border-radius:16px}
+  .login-heading{margin:25px 0 19px}
+  .login-heading h1,.setup-card h1{font-size:25px}
+  input,select,textarea,button{max-width:100%}
+  .primary-button,.secondary-button{min-height:42px}
+}
+@media (max-width:390px){
+  .page-content{padding-inline:10px}
+  .feature-card{min-height:142px;padding:11px}
+  .feature-card h3{font-size:12px}
+  .feature-card p{font-size:9px}
+  .published-event-card{padding:10px;gap:8px}
+  .published-event-date{width:40px;min-width:40px;height:52px}
+  .notification-item{padding:9px;gap:8px}
+  .notification-copy p{font-size:11.5px}
+  .schedule-two{grid-template-columns:minmax(0,1fr)}
+  .decline-actions{grid-template-columns:minmax(0,1fr)}
+}
