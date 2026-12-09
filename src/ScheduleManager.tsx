@@ -244,7 +244,7 @@ export default function ScheduleManager(){
 
  async function createFunction(e:FormEvent){
   e.preventDefault();if(!supabase)return
-  const name=newFunctionName.trim().replace(/\\s+/g,' ')
+  const name=newFunctionName.trim().replace(/\s+/g,' ')
   if(name.length<2||name.length>60){setError('O nome da função deve ter entre 2 e 60 caracteres.');return}
   if(functions.some(f=>f.name.trim().toLocaleLowerCase('pt-BR')===name.toLocaleLowerCase('pt-BR'))){setError('Já existe uma função com esse nome.');return}
   setSavingFunction(true);setError('');setNotice('')
@@ -256,7 +256,7 @@ export default function ScheduleManager(){
  }
  async function renameFunction(fn:ChurchFunction){
   if(!supabase)return
-  const name=prompt('Novo nome da função:',fn.name)?.trim().replace(/\\s+/g,' ')
+  const name=prompt('Novo nome da função:',fn.name)?.trim().replace(/\s+/g,' ')
   if(!name||name===fn.name)return
   if(name.length<2||name.length>60){setError('O nome deve ter entre 2 e 60 caracteres.');return}
   if(functions.some(f=>f.id!==fn.id&&f.name.trim().toLocaleLowerCase('pt-BR')===name.toLocaleLowerCase('pt-BR'))){setError('Já existe uma função com esse nome.');return}
