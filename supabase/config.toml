@@ -1,0 +1,4 @@
+project_id = "mega-escala"
+
+[functions.account-admin]
+verify_jwt = false
