@@ -160,15 +160,22 @@ Deno.serve(async (req) => {
     return json({ success: true, preserved_history: true });
   }
 
+  if (action === "update_leader_name") {
+    if (actor.role !== "system_admin") return json({ error: "Somente o administrador principal pode editar o cadastro do Líder." }, 403);
+    const userId = String(body.user_id ?? "");
+    const fullName = String(body.full_name ?? "").trim();
+    if (!userId || fullName.length < 3) return json({ error: "Informe um Líder e um nome válido." }, 400);
+    const { data: target, error: targetError } = await admin.from("profiles")
+      .select("id, role, username").eq("id", userId).single();
+    if (targetError || !target || target.role !== "leader") return json({ error: "O administrador só pode editar o nome de uma conta Líder válida." }, 404);
+    const { error: profileError } = await admin.from("profiles").update({ full_name: fullName }).eq("id", userId);
+    if (profileError) return json({ error: profileError.message }, 400);
+    await admin.from("audit_logs").insert({ actor_id: actorId, action: "update_leader_name", entity_type: "profile", entity_id: userId, details: { username: target.username, full_name: fullName } });
+    return json({ success: true });
+  }
+
   if (action === "finish_bootstrap") {
-    if (actor.role !== "system_admin") return json({ error: "Apenas o administrador inicial pode concluir esta etapa." }, 403);
-    const { count } = await admin.from("profiles").select("id", { count: "exact", head: true }).eq("role", "leader").eq("active", true);
-    if (!count || count < 1) return json({ error: "Cadastre o primeiro Líder antes de encerrar o provisionamento." }, 409);
-    const { error: profileError } = await admin.from("profiles").update({ active: false }).eq("id", actorId);
-    if (profileError) return json({ error: "Não foi possível desativar o administrador inicial." }, 500);
-    const { error: banError } = await admin.auth.admin.updateUserById(actorId, { ban_duration: "876000h" });
-    if (banError) return json({ error: "O perfil foi desativado, mas não foi possível bloquear a sessão administrativa." }, 500);
-    return json({ success: true, message: "Provisionamento encerrado. O Líder já pode administrar o sistema." });
+    return json({ error: "O administrador principal permanece ativo. Esta operação foi desativada." }, 403);
   }
 
   return json({ error: "Operação desconhecida." }, 400);
