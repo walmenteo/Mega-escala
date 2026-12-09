@@ -30,6 +30,8 @@ export default function App(){
   const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,next)=>{if(alive){setSession(next);if(!next){setProfile(null);setUsers([])}}})
   return()=>{alive=false;subscription.unsubscribe()}
  },[])
+ useEffect(()=>{if(!supabase)return;let alive=true;supabase.from('church_settings').select('logo_url').eq('id',1).maybeSingle().then(({data})=>{if(alive&&data?.logo_url)setChurchLogoUrl(data.logo_url)});return()=>{alive=false}},[])
+ useEffect(()=>{if(!churchLogoUrl)return;document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"],link[rel="apple-touch-icon"]').forEach(link=>{link.href=churchLogoUrl})},[churchLogoUrl])
  const loadProfile=useCallback(async()=>{if(!supabase||!session?.user)return
   const {data,error:e}=await supabase.from('profiles').select('id,full_name,username,role,active,must_change_password').eq('id',session.user.id).single()
   if(e){setError('Não foi possível localizar seu perfil. Verifique a migração 0002 e o cadastro.');return}
@@ -46,6 +48,23 @@ export default function App(){
   setUsers((userResult.data??[]) as Profile[]);setAvailableFunctions((functionResult.data??[]) as {id:string;name:string}[])
  },[profile])
  useEffect(()=>{loadUsers()},[loadUsers])
+ async function uploadChurchLogo(file:File){
+  if(!supabase||profile?.role!=='leader')return
+  const allowed=['image/png','image/jpeg','image/webp','image/svg+xml']
+  if(!allowed.includes(file.type)){setLogoMessage('Use uma imagem PNG, JPG, WEBP ou SVG.');return}
+  if(file.size>3*1024*1024){setLogoMessage('A imagem precisa ter no máximo 3 MB.');return}
+  setLogoBusy(true);setLogoMessage('')
+  try{
+   const {error:uploadError}=await supabase.storage.from('church-branding').upload('church-logo',file,{upsert:true,contentType:file.type,cacheControl:'60'})
+   if(uploadError)throw uploadError
+   const publicUrl=supabase.storage.from('church-branding').getPublicUrl('church-logo').data.publicUrl
+   const versionedUrl=publicUrl+'?v='+Date.now()
+   const {error:saveError}=await supabase.from('church_settings').upsert({id:1,logo_url:versionedUrl,updated_at:new Date().toISOString(),updated_by:profile.id},{onConflict:'id'})
+   if(saveError)throw saveError
+   setChurchLogoUrl(versionedUrl);setLogoMessage('Logotipo atualizado. Ele já aparece na identificação do Mega Escala.')
+  }catch(err){setLogoMessage(err instanceof Error?err.message:'Não foi possível enviar o logotipo.')}
+  finally{setLogoBusy(false)}
+ }
  async function invokeAdmin(payload:Record<string,unknown>,headers?:Record<string,string>){
   if(!supabase)throw new Error('Supabase não configurado.')
   const {data,error:e}=await supabase.functions.invoke('account-admin',{body:payload,headers})
