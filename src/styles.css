@@ -135,3 +135,10 @@ em{font-style:normal;color:var(--orange)}
 .notification-copy time{color:#8f867d;font-size:10px}
 .notification-read-button{display:flex;align-items:center;gap:5px;padding:7px 9px;border:1px solid #51402f;border-radius:8px;background:#19140f;color:#e9a45f;font-size:11px;white-space:nowrap}
 @media(max-width:620px){.notification-item{flex-wrap:wrap}.notification-read-button{margin-left:49px}.panel-heading{flex-direction:column}.notification-tools{justify-content:flex-start}}
+
+.convocation-banner{display:flex;align-items:center;gap:14px;margin:0 0 25px;padding:17px 19px;border:1px solid rgba(255,157,57,.42);border-radius:14px;background:linear-gradient(110deg,rgba(255,145,35,.13),rgba(255,255,255,.025))}
+.convocation-symbol{width:43px;height:43px;display:grid;place-items:center;flex:none;border-radius:12px;background:rgba(255,151,44,.16);color:#ffad52}
+.convocation-copy{min-width:0;flex:1}.convocation-copy strong{font-size:15px}.convocation-copy p{display:flex;flex-wrap:wrap;gap:5px 13px;margin:4px 0;color:#f4c18c;font-size:13px;text-transform:capitalize}.convocation-copy small{color:var(--muted);font-size:11px}
+.convocation-banner>button{display:flex;align-items:center;gap:3px;flex:none;padding:10px 12px;border:1px solid rgba(255,157,57,.45);border-radius:9px;background:rgba(255,145,35,.12);color:#ffc17e;font-size:12px;font-weight:700}
+.decline-panel{margin-bottom:18px}.decline-panel label{display:block;margin:12px 0 6px;color:var(--muted);font-size:12px}.decline-panel textarea{width:100%;padding:12px;border:1px solid #40352b;border-radius:9px;background:#11100f;color:#f4f1ed;resize:vertical}.decline-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:12px}.vacancy-row{padding:9px 0;border-top:1px dashed #51402f}
+@media(max-width:620px){.convocation-banner{align-items:flex-start;flex-wrap:wrap}.convocation-banner>button{margin-left:57px}.decline-actions{flex-wrap:wrap}.decline-actions button{flex:1}}
