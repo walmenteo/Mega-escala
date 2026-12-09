@@ -7,7 +7,6 @@ type EventRow = { id:string; title:string; description:string|null; starts_at:st
 type Position = { id:string; event_id:string; function_id:string; required_slots:number; priority:number }
 type Person = { id:string; full_name:string; role:string; active:boolean; max_monthly_assignments?:number; avoid_consecutive_days?:boolean }
 type Assignment = { id:string; event_id:string; event_position_id:string; volunteer_id:string; slot_number:number; status:string }
-type Qualification = { user_id:string; function_id:string; qualified:boolean }
 type Availability = { user_id:string; available_date:string; period:string; is_available:boolean }
 type RecurringRule = { user_id:string; weekday:number; period:string; is_available:boolean }
 type MonthlyRule = { user_id:string; day_pattern:'even'|'odd'; period:string; is_available:boolean }
@@ -24,7 +23,6 @@ export default function ScheduleManager(){
  const [people,setPeople]=useState<Person[]>([])
  const [positions,setPositions]=useState<Position[]>([])
  const [assignments,setAssignments]=useState<Assignment[]>([])
- const [qualifications,setQualifications]=useState<Qualification[]>([])
  const [selected,setSelected]=useState('')
  const [title,setTitle]=useState('')
  const [fromDate,setFromDate]=useState(dateKey(new Date()))
@@ -46,21 +44,18 @@ export default function ScheduleManager(){
  const loadBase=useCallback(async()=>{
   if(!supabase)return
   setError('')
-  const [ev,fn,pr,qu]=await Promise.all([
+  const [ev,fn,pr]=await Promise.all([
    supabase.from('events').select('id,title,description,starts_at,ends_at,status').order('starts_at',{ascending:true}),
    supabase.from('church_functions').select('id,name,active,display_order').order('display_order'),
-   supabase.from('profiles').select('id,full_name,role,active').eq('active',true).eq('role','volunteer').order('full_name'),
-   supabase.from('volunteer_qualifications').select('user_id,function_id,qualified')
+   supabase.from('profiles').select('id,full_name,role,active').eq('active',true).eq('role','volunteer').order('full_name')
   ])
   if(ev.error){setError('Não foi possível carregar os eventos: '+ev.error.message);return}
   if(fn.error){setError('Não foi possível carregar as funções: '+fn.error.message);return}
   if(pr.error){setError('Não foi possível carregar a equipe: '+pr.error.message);return}
-  if(qu.error){setError('Não foi possível carregar as qualificações: '+qu.error.message);return}
   setEvents((ev.data??[]) as EventRow[])
   setFunctions((fn.data??[]) as ChurchFunction[])
    setFunctionSlots(old=>Object.fromEntries(((fn.data??[]) as ChurchFunction[]).filter(f=>f.active).map(f=>[f.id,old[f.id]??1])))
   setPeople((pr.data??[]) as Person[])
-  setQualifications((qu.data??[]) as Qualification[])
  },[])
  const loadSelected=useCallback(async(eventId:string)=>{
   if(!supabase||!eventId){setPositions([]);setAssignments([]);return}
@@ -77,7 +72,6 @@ export default function ScheduleManager(){
  useEffect(()=>{loadSelected(selected)},[selected,loadSelected])
  const selectedEvent=events.find(e=>e.id===selected)
  const functionMap=useMemo(()=>new Map(functions.map(f=>[f.id,f.name])),[functions])
- const qualificationSet=useMemo(()=>new Set(qualifications.filter(q=>q.qualified).map(q=>q.user_id+':'+q.function_id)),[qualifications])
 
  function datesForDays(days:number[]){
   const dates:string[]=[]
