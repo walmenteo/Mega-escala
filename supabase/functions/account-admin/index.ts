@@ -101,14 +101,7 @@ Deno.serve(async (req) => {
     if (verifyError || verified.user?.id !== actorId) return json({ error: "Senha atual do administrador incorreta." }, 401);
     const { data: deletedIds, error: resetError } = await admin.rpc("reset_mega_escala_test_environment", { p_actor: actorId });
     if (resetError) return json({ error: "Falha ao limpar os dados: " + resetError.message }, 500);
-    const ids = Array.isArray(deletedIds) ? deletedIds as string[] : [];
-    const failures: string[] = [];
-    for (const userId of ids) {
-      const { error: deleteError } = await admin.auth.admin.deleteUser(userId);
-      if (deleteError) failures.push(userId);
-    }
-    if (failures.length) return json({ success: false, deleted_accounts: ids.length - failures.length, auth_cleanup_pending: failures.length, message: "Os dados operacionais foram limpos, mas algumas contas Auth precisam de remoção manual." }, 207);
-    return json({ success: true, deleted_accounts: ids.length, admin_preserved: true });
+    return json({ success: true, deleted_accounts: 0, accounts_preserved: true });
   }
 
   if (action === "create_user") {
