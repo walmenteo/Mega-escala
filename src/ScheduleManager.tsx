@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { CalendarPlus, RefreshCw, Users, ClipboardList, Send, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { CalendarPlus, RefreshCw, Users, ClipboardList, Send, Trash2, AlertCircle, CheckCircle2, WandSparkles, Plus, X, Repeat, ShieldCheck } from 'lucide-react'
 import { supabase } from './lib/supabase'
 
 type ChurchFunction = { id:string; name:string; active:boolean; display_order:number }
@@ -7,6 +7,14 @@ type EventRow = { id:string; title:string; description:string|null; starts_at:st
 type Position = { id:string; event_id:string; function_id:string; required_slots:number; priority:number }
 type Person = { id:string; full_name:string; role:string; active:boolean }
 type Assignment = { id:string; event_id:string; event_position_id:string; volunteer_id:string; slot_number:number; status:string }
+type Qualification = { user_id:string; function_id:string; qualified:boolean }
+type Availability = { user_id:string; available_date:string; period:string; is_available:boolean }
+type RecurringRule = { user_id:string; weekday:number; period:string; is_available:boolean }
+
+const weekdayOptions=[{value:0,label:'Dom'},{value:1,label:'Seg'},{value:2,label:'Ter'},{value:3,label:'Qua'},{value:4,label:'Qui'},{value:5,label:'Sex'},{value:6,label:'Sáb'}]
+const dateKey=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
+const periodFor=(date:Date)=>{const h=date.getHours();return h<12?'morning':h<18?'afternoon':'evening'}
+const dayDistance=(a:string,b:string)=>Math.abs((new Date(a+'T12:00:00').getTime()-new Date(b+'T12:00:00').getTime())/86400000)
 
 export default function ScheduleManager(){
  const [events,setEvents]=useState<EventRow[]>([])
@@ -14,9 +22,14 @@ export default function ScheduleManager(){
  const [people,setPeople]=useState<Person[]>([])
  const [positions,setPositions]=useState<Position[]>([])
  const [assignments,setAssignments]=useState<Assignment[]>([])
+ const [qualifications,setQualifications]=useState<Qualification[]>([])
  const [selected,setSelected]=useState('')
  const [title,setTitle]=useState('')
- const [date,setDate]=useState('')
+ const [fromDate,setFromDate]=useState(dateKey(new Date()))
+ const [toDate,setToDate]=useState(dateKey(new Date(Date.now()+30*86400000)))
+ const [weekdays,setWeekdays]=useState<number[]>([0])
+ const [extraDates,setExtraDates]=useState<string[]>([])
+ const [extraDate,setExtraDate]=useState('')
  const [start,setStart]=useState('19:00')
  const [end,setEnd]=useState('21:00')
  const [description,setDescription]=useState('')
@@ -24,21 +37,25 @@ export default function ScheduleManager(){
  const [error,setError]=useState('')
  const [notice,setNotice]=useState('')
  const [newFunction,setNewFunction]=useState('')
+ const [showQualifications,setShowQualifications]=useState(true)
 
  const loadBase=useCallback(async()=>{
   if(!supabase)return
   setError('')
-  const [ev,fn,pr]=await Promise.all([
+  const [ev,fn,pr,qu]=await Promise.all([
    supabase.from('events').select('id,title,description,starts_at,ends_at,status').order('starts_at',{ascending:true}),
    supabase.from('church_functions').select('id,name,active,display_order').eq('active',true).order('display_order'),
-   supabase.from('profiles').select('id,full_name,role,active').eq('active',true).order('full_name')
+   supabase.from('profiles').select('id,full_name,role,active').eq('active',true).eq('role','volunteer').order('full_name'),
+   supabase.from('volunteer_qualifications').select('user_id,function_id,qualified')
   ])
   if(ev.error){setError('Não foi possível carregar os eventos: '+ev.error.message);return}
   if(fn.error){setError('Não foi possível carregar as funções: '+fn.error.message);return}
   if(pr.error){setError('Não foi possível carregar a equipe: '+pr.error.message);return}
+  if(qu.error){setError('Não foi possível carregar as qualificações: '+qu.error.message);return}
   setEvents((ev.data??[]) as EventRow[])
   setFunctions((fn.data??[]) as ChurchFunction[])
-  setPeople(((pr.data??[]) as Person[]).filter(p=>p.role==='volunteer'))
+  setPeople((pr.data??[]) as Person[])
+  setQualifications((qu.data??[]) as Qualification[])
  },[])
  const loadSelected=useCallback(async(eventId:string)=>{
   if(!supabase||!eventId){setPositions([]);setAssignments([]);return}
@@ -55,25 +72,128 @@ export default function ScheduleManager(){
  useEffect(()=>{loadSelected(selected)},[selected,loadSelected])
  const selectedEvent=events.find(e=>e.id===selected)
  const functionMap=useMemo(()=>new Map(functions.map(f=>[f.id,f.name])),[functions])
+ const qualificationSet=useMemo(()=>new Set(qualifications.filter(q=>q.qualified).map(q=>q.user_id+':'+q.function_id)),[qualifications])
 
+ function buildDates(){
+  if(!fromDate||!toDate||toDate<fromDate)throw new Error('A data final precisa ser igual ou posterior à inicial.')
+  const dates=new Set<string>(extraDates)
+  if(weekdays.length){
+   const cursor=new Date(fromDate+'T12:00:00'),last=new Date(toDate+'T12:00:00')
+   while(cursor<=last){if(weekdays.includes(cursor.getDay()))dates.add(dateKey(cursor));cursor.setDate(cursor.getDate()+1)}
+  }
+  return [...dates].filter(d=>d>=fromDate&&d<=toDate).sort()
+ }
+ async function generateAssignments(eventRows:EventRow[]){
+  if(!supabase||!eventRows.length)return
+  const [teamRes,qualRes,availRes,ruleRes,allEventsRes,allAssignmentsRes]=await Promise.all([
+   supabase.from('profiles').select('id,full_name,role,active').eq('active',true).eq('role','volunteer'),
+   supabase.from('volunteer_qualifications').select('user_id,function_id,qualified').eq('qualified',true),
+   supabase.from('volunteer_availability').select('user_id,available_date,period,is_available'),
+   supabase.from('volunteer_recurring_rules').select('user_id,weekday,period,is_available'),
+   supabase.from('events').select('id,starts_at'),
+   supabase.from('assignments').select('event_id,volunteer_id')
+  ])
+  for(const r of [teamRes,qualRes,availRes,ruleRes,allEventsRes,allAssignmentsRes])if(r.error)throw r.error
+  const team=(teamRes.data??[]) as Person[], quals=(qualRes.data??[]) as Qualification[], avail=(availRes.data??[]) as Availability[], rules=(ruleRes.data??[]) as RecurringRule[]
+  const eventDates=new Map<string,string>(((allEventsRes.data??[]) as {id:string;starts_at:string}[]).map(e=>[e.id,e.starts_at]))
+  const monthlyCount=new Map<string,number>(),lastDates=new Map<string,string[]>(),functionCount=new Map<string,number>()
+  for(const a of (allAssignmentsRes.data??[]) as {event_id:string;volunteer_id:string}[]){
+   const d=eventDates.get(a.event_id);if(!d)continue
+   const key=d.slice(0,7),countKey=a.volunteer_id+':'+key
+   monthlyCount.set(countKey,(monthlyCount.get(countKey)??0)+1)
+   const day=d.slice(0,10),dates=lastDates.get(a.volunteer_id)??[];dates.push(day);lastDates.set(a.volunteer_id,dates)
+  }
+  const qualified=new Set(quals.map(q=>q.user_id+':'+q.function_id))
+  const newRows: {event_id:string;event_position_id:string;volunteer_id:string;slot_number:number;assigned_by:string|null}[]=[]
+  const {data:auth}=await supabase.auth.getUser()
+  const ordered=[...eventRows].sort((a,b)=>a.starts_at.localeCompare(b.starts_at))
+  for(const ev of ordered){
+   const {data:posData,error:posError}=await supabase.from('event_positions').select('id,function_id,required_slots,priority').eq('event_id',ev.id).order('priority')
+   if(posError)throw posError
+   const {data:existingData,error:existingError}=await supabase.from('assignments').select('event_position_id,slot_number,volunteer_id').eq('event_id',ev.id)
+   if(existingError)throw existingError
+   const existing=(existingData??[]) as {event_position_id:string;slot_number:number;volunteer_id:string}[]
+   const used=new Set(existing.map(a=>a.volunteer_id))
+   const date=new Date(ev.starts_at),day=dateKey(date),weekday=date.getDay(),period=periodFor(date),month=day.slice(0,7)
+   for(const p of (posData??[]) as {id:string;function_id:string;required_slots:number;priority:number}[]){
+    for(let slot=1;slot<=p.required_slots;slot++){
+     if(existing.some(a=>a.event_position_id===p.id&&a.slot_number===slot))continue
+     const candidates=team.filter(person=>{
+      if(used.has(person.id)||!qualified.has(person.id+':'+p.function_id))return false
+      const specific=avail.filter(a=>a.user_id===person.id&&a.available_date===day&&(a.period==='all_day'||a.period===period))
+      if(specific.length&&specific.some(a=>!a.is_available))return false
+      const recurring=rules.filter(r=>r.user_id===person.id&&r.weekday===weekday&&(r.period==='all_day'||r.period===period))
+      if(recurring.length&&recurring.some(r=>!r.is_available))return false
+      return true
+     })
+     candidates.sort((a,b)=>{
+      const score=(person:Person)=>{
+       const count=monthlyCount.get(person.id+':'+month)??0
+       const prior=lastDates.get(person.id)??[]
+       const consecutive=prior.some(d=>dayDistance(d,day)===1)?80:0
+       const sameRole=functionCount.get(person.id+':'+p.function_id)??0
+       return count*100+consecutive+sameRole*20
+      }
+      return score(a)-score(b)||a.full_name.localeCompare(b.full_name)
+     })
+     const chosen=candidates[0]
+     if(!chosen)continue
+     newRows.push({event_id:ev.id,event_position_id:p.id,volunteer_id:chosen.id,slot_number:slot,assigned_by:auth.user?.id??null})
+     used.add(chosen.id)
+     const countKey=chosen.id+':'+month
+     monthlyCount.set(countKey,(monthlyCount.get(countKey)??0)+1)
+     const dates=lastDates.get(chosen.id)??[];dates.push(day);lastDates.set(chosen.id,dates)
+     const roleKey=chosen.id+':'+p.function_id
+     functionCount.set(roleKey,(functionCount.get(roleKey)??0)+1)
+    }
+   }
+  }
+  if(newRows.length){
+   const {error:insertError}=await supabase.from('assignments').insert(newRows)
+   if(insertError)throw insertError
+  }
+  const missing=eventRows.length?await countVacancies(eventRows):0
+  return {assigned:newRows.length,missing}
+ }
+ async function countVacancies(rows:EventRow[]){
+  if(!supabase)return 0
+  let missing=0
+  for(const ev of rows){
+   const [{data:pos},{data:ass}]=await Promise.all([
+    supabase.from('event_positions').select('id,required_slots').eq('event_id',ev.id),
+    supabase.from('assignments').select('event_position_id').eq('event_id',ev.id)
+   ])
+   for(const p of pos??[])missing+=Math.max(0,p.required_slots-(ass??[]).filter(a=>a.event_position_id===p.id).length)
+  }
+  return missing
+ }
  async function createEvent(e:FormEvent){
   e.preventDefault();if(!supabase)return
-  if(!title.trim()||!date||!start||!end){setError('Preencha nome, data e horários.');return}
-  const begins=new Date(date+'T'+start+':00'),finishes=new Date(date+'T'+end+':00')
-  if(Number.isNaN(begins.getTime())||Number.isNaN(finishes.getTime())||finishes<=begins){setError('O horário de término precisa ser posterior ao início.');return}
+  if(!title.trim()||!start||!end){setError('Preencha o nome e os horários.');return}
+  if(end<=start){setError('O horário de término precisa ser posterior ao início.');return}
+  let dates:string[]
+  try{dates=buildDates()}catch(err){setError(err instanceof Error?err.message:'Datas inválidas.');return}
+  if(!dates.length){setError('Selecione pelo menos um dia da semana ou uma data avulsa.');return}
+  if(dates.length>100){setError('Selecione no máximo 100 datas por lote.');return}
   setBusy(true);setError('');setNotice('')
   try{
    const {data:auth}=await supabase.auth.getUser()
-   const {data,error:e1}=await supabase.from('events').insert({title:title.trim(),description:description.trim()||null,starts_at:begins.toISOString(),ends_at:finishes.toISOString(),created_by:auth.user?.id??null}).select('id').single()
+   const rows=dates.map(d=>({title:title.trim(),description:description.trim()||null,starts_at:new Date(d+'T'+start+':00').toISOString(),ends_at:new Date(d+'T'+end+':00').toISOString(),created_by:auth.user?.id??null}))
+   const {data:created,error:e1}=await supabase.from('events').insert(rows).select('id,title,description,starts_at,ends_at,status')
    if(e1)throw e1
-   if(functions.length){
-    const defaults=functions.map(f=>({event_id:data.id,function_id:f.id,required_slots:1,priority:f.display_order||100}))
-    const {error:e2}=await supabase.from('event_positions').insert(defaults)
-    if(e2)throw e2
-   }
-   setTitle('');setDescription('');setNotice('Evento criado e salvo no Supabase. Configure as vagas e distribua a equipe.')
-   await loadBase();setSelected(data.id)
-  }catch(err){setError(err instanceof Error?err.message:'Não foi possível criar o evento.')}
+   const allPositions=(created??[]).flatMap(ev=>functions.map(f=>({event_id:ev.id,function_id:f.id,required_slots:1,priority:f.display_order||100})))
+   if(allPositions.length){const {error:e2}=await supabase.from('event_positions').insert(allPositions);if(e2)throw e2}
+   const generated=await generateAssignments((created??[]) as EventRow[])
+   setTitle('');setDescription('');setExtraDates([]);setNotice(`${dates.length} evento(s) criado(s); ${generated?.assigned??0} pessoa(s) escalada(s) automaticamente. ${generated?.missing??0} vaga(s) continuam abertas.`)
+   await loadBase();if(created?.[0])setSelected(created[0].id)
+  }catch(err){setError(err instanceof Error?err.message:'Não foi possível criar e escalar os eventos.')}
+  finally{setBusy(false)}
+ }
+ async function generateSelected(){
+  if(!selectedEvent||!supabase)return
+  setBusy(true);setError('');setNotice('')
+  try{const result=await generateAssignments([selectedEvent]);setNotice(`Distribuição concluída: ${result?.assigned??0} nova(s) designação(ões), ${result?.missing??0} vaga(s) ainda aberta(s).`);await loadSelected(selected)}
+  catch(err){setError(err instanceof Error?err.message:'Falha ao gerar a escala.')}
   finally{setBusy(false)}
  }
  async function updateSlots(position:Position,value:number){
@@ -88,25 +208,20 @@ export default function ScheduleManager(){
   setBusy(true);setError('')
   const {error:insertError}=await supabase.from('church_functions').insert({name:newFunction.trim(),display_order:functions.length+1})
   if(insertError)setError('Não foi possível cadastrar a função: '+insertError.message)
-  else{setNewFunction('');setNotice('Função adicionada e salva.');await loadBase()}
+  else{setNewFunction('');setNotice('Função adicionada. Ela ficará disponível para os próximos eventos.');await loadBase()}
   setBusy(false)
  }
- async function assign(position:Position,slot:number,volunteerId:string){
+ async function toggleQualification(personId:string,functionId:string,checked:boolean){
   if(!supabase)return
-  const existing=assignments.find(a=>a.event_position_id===position.id&&a.slot_number===slot)
-  setBusy(true);setError('');setNotice('')
-  let result
-  if(existing&&volunteerId){result=await supabase.from('assignments').update({volunteer_id:volunteerId,assigned_by:(await supabase.auth.getUser()).data.user?.id}).eq('id',existing.id)}
-  else if(existing&&!volunteerId){result=await supabase.from('assignments').delete().eq('id',existing.id)}
-  else if(volunteerId){result=await supabase.from('assignments').insert({event_id:position.event_id,event_position_id:position.id,volunteer_id:volunteerId,slot_number:slot,assigned_by:(await supabase.auth.getUser()).data.user?.id})}
-  if(result?.error){setError(result.error.message.includes('assignments_event_id_volunteer_id_key')?'Essa pessoa já está escalada neste evento.': 'Não foi possível salvar a designação: '+result.error.message)}
-  else setNotice('Escala atualizada e salva no Supabase.')
-  await loadSelected(selected);setBusy(false)
+  const previous=qualifications
+  setQualifications(old=>checked?[...old.filter(q=>!(q.user_id===personId&&q.function_id===functionId)),{user_id:personId,function_id:functionId,qualified:true}]:old.filter(q=>!(q.user_id===personId&&q.function_id===functionId)))
+  const result=checked?await supabase.from('volunteer_qualifications').upsert({user_id:personId,function_id:functionId,qualified:true},{onConflict:'user_id,function_id'}):await supabase.from('volunteer_qualifications').delete().eq('user_id',personId).eq('function_id',functionId)
+  if(result.error){setQualifications(previous);setError('Não foi possível salvar a qualificação: '+result.error.message)}
  }
  async function publish(){
   if(!supabase||!selectedEvent)return
   const missing=positions.reduce((n,p)=>n+Math.max(0,p.required_slots-assignments.filter(a=>a.event_position_id===p.id).length),0)
-  if(missing>0&&!confirm('Ainda existem '+missing+' vaga(s) sem preencher. Deseja publicar mesmo assim?'))return
+  if(missing>0&&!confirm(`Ainda existem ${missing} vaga(s) sem preencher. Deseja publicar mesmo assim?`))return
   setBusy(true);setError('')
   const {error:e}=await supabase.from('events').update({status:'published',published_at:new Date().toISOString()}).eq('id',selected)
   if(e)setError('Não foi possível publicar: '+e.message)
@@ -122,23 +237,30 @@ export default function ScheduleManager(){
  }
 
  return <section className="schedule-page">
-  <div className="schedule-heading"><div><span className="eyebrow">ORGANIZAÇÃO DA EQUIPE</span><h2>Organização das escalas</h2><p>Cadastre os cultos e distribua os Servos do Senhor por função.</p></div><button className="secondary-button schedule-refresh" onClick={loadBase}><RefreshCw size={15}/> Atualizar</button></div>
+  <div className="schedule-heading"><div><span className="eyebrow">ORGANIZAÇÃO DA EQUIPE</span><h2>Organização das escalas</h2><p>Cadastre os cultos; o sistema distribui os Servos do Senhor conforme qualificações e disponibilidade.</p></div><button className="secondary-button schedule-refresh" onClick={loadBase}><RefreshCw size={15}/> Atualizar</button></div>
   {error&&<p className="feedback error"><AlertCircle size={16}/>{error}</p>}{notice&&<p className="feedback success"><CheckCircle2 size={16}/>{notice}</p>}
   <div className="schedule-layout">
-   <section className="panel schedule-create"><div className="schedule-section-title"><CalendarPlus size={19}/><div><strong>Novo evento</strong><small>Qualquer dia e horário</small></div></div>
-    <form className="schedule-form" onSubmit={createEvent}><label>Nome do evento</label><input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Ex.: Culto de domingo à noite" required/><label>Descrição (opcional)</label><textarea value={description} onChange={e=>setDescription(e.target.value)} placeholder="Informações para a equipe"/><div className="schedule-two"><div><label>Data</label><input type="date" value={date} onChange={e=>setDate(e.target.value)} required/></div><div><label>Início</label><input type="time" value={start} onChange={e=>setStart(e.target.value)} required/></div></div><label>Horário de término</label><input type="time" value={end} onChange={e=>setEnd(e.target.value)} required/><button className="primary-button" disabled={busy}>{busy?'Salvando...':'Criar evento'}</button></form>
-    <div className="schedule-function-box"><strong>Funções disponíveis</strong><p>As funções são reutilizadas nos eventos. Cada evento recebe uma vaga inicial por função.</p><form onSubmit={addFunction}><input value={newFunction} onChange={e=>setNewFunction(e.target.value)} placeholder="Nova função (ex.: Som)" required/><button className="secondary-button" disabled={busy}>Adicionar</button></form><div className="function-chips">{functions.map(f=><span key={f.id}>{f.name}</span>)}</div></div>
+   <section className="panel schedule-create"><div className="schedule-section-title"><CalendarPlus size={19}/><div><strong>Programar eventos</strong><small>Recorrentes e datas avulsas em lote</small></div></div>
+    <form className="schedule-form" onSubmit={createEvent}>
+     <label>Nome do evento</label><input value={title} onChange={e=>setTitle(e.target.value)} placeholder="Ex.: Culto" required/>
+     <label>Descrição (opcional)</label><textarea value={description} onChange={e=>setDescription(e.target.value)} placeholder="Informações para a equipe"/>
+     <div className="schedule-two"><div><label>De</label><input type="date" value={fromDate} onChange={e=>setFromDate(e.target.value)} required/></div><div><label>Até</label><input type="date" value={toDate} onChange={e=>setToDate(e.target.value)} required/></div></div>
+     <div className="weekday-picker"><strong><Repeat size={15}/> Repetir em</strong><div>{weekdayOptions.map(d=><label key={d.value} className={weekdays.includes(d.value)?'weekday-on':''}><input type="checkbox" checked={weekdays.includes(d.value)} onChange={e=>setWeekdays(old=>e.target.checked?[...old,d.value].sort():old.filter(v=>v!==d.value))}/>{d.label}</label>)}</div></div>
+     <div className="extra-dates"><label>Adicionar datas específicas (opcional)</label><div><input type="date" value={extraDate} min={fromDate} max={toDate} onChange={e=>setExtraDate(e.target.value)}/><button type="button" className="secondary-button" disabled={!extraDate||extraDates.includes(extraDate)} onClick={()=>{setExtraDates(old=>[...old,extraDate].sort());setExtraDate('')}}><Plus size={15}/> Data</button></div>{extraDates.length>0&&<div className="extra-date-chips">{extraDates.map(d=><span key={d}>{new Date(d+'T12:00:00').toLocaleDateString('pt-BR')}<button type="button" onClick={()=>setExtraDates(old=>old.filter(x=>x!==d))}><X size={12}/></button></span>)}</div>}</div>
+     <div className="schedule-two"><div><label>Início</label><input type="time" value={start} onChange={e=>setStart(e.target.value)} required/></div><div><label>Término</label><input type="time" value={end} onChange={e=>setEnd(e.target.value)} required/></div></div>
+     <button className="primary-button" disabled={busy}>{busy?'Gerando eventos e escala...':'Criar eventos e gerar escala automaticamente'}</button>
+    </form>
+    <div className="schedule-function-box"><strong>Funções disponíveis</strong><p>As funções e vagas são aplicadas aos novos eventos. Ajuste as quantidades depois, se necessário.</p><form onSubmit={addFunction}><input value={newFunction} onChange={e=>setNewFunction(e.target.value)} placeholder="Nova função (ex.: Som)" required/><button className="secondary-button" disabled={busy}>Adicionar</button></form><div className="function-chips">{functions.map(f=><span key={f.id}>{f.name}</span>)}</div></div>
    </section>
    <section className="panel schedule-events"><div className="schedule-section-title"><ClipboardList size={19}/><div><strong>Eventos cadastrados</strong><small>{events.length} evento(s) no sistema</small></div></div>
     {events.length===0?<div className="empty-state"><CalendarPlus size={25}/><strong>Nenhum evento cadastrado</strong><p>Crie o primeiro evento para começar a montar a escala.</p></div>:<div className="event-list">{events.map(ev=><button key={ev.id} className={'event-item '+(selected===ev.id?'selected':'')} onClick={()=>setSelected(ev.id)}><span className="event-date">{new Date(ev.starts_at).toLocaleDateString('pt-BR',{day:'2-digit',month:'short'})}</span><span className="event-info"><strong>{ev.title}</strong><small>{new Date(ev.starts_at).toLocaleString('pt-BR',{weekday:'short',hour:'2-digit',minute:'2-digit'})} · {ev.status==='published'?'Publicado':ev.status==='draft'?'Rascunho':'Cancelado'}</small></span></button>)}</div>}
    </section>
   </div>
-  {selectedEvent&&<section className="panel event-detail"><div className="event-detail-head"><div><span className="eyebrow">MONTAGEM DA ESCALA</span><h3>{selectedEvent.title}</h3><p>{new Date(selectedEvent.starts_at).toLocaleString('pt-BR',{dateStyle:'full',timeStyle:'short'})} até {new Date(selectedEvent.ends_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</p></div><div className="event-detail-actions"><span className={'status-pill '+(selectedEvent.status==='published'?'status-active':'status-off')}>{selectedEvent.status==='published'?'Publicado':'Rascunho'}</span><button className="primary-button compact" onClick={publish} disabled={busy||selectedEvent.status==='published'}><Send size={15}/> Publicar</button><button className="user-actions button-delete" onClick={deleteEvent} disabled={busy}><Trash2 size={15}/></button></div></div>
-   <div className="position-list"><div className="position-list-head"><strong>Funções e vagas</strong><small>Escolha quem ocupará cada vaga. Uma pessoa não pode ocupar duas vagas no mesmo evento.</small></div>
-    {positions.map(p=><div className="position-card" key={p.id}><div className="position-head"><strong>{functionMap.get(p.function_id)||'Função'}</strong><label>Vagas <input type="number" min="0" max="30" value={p.required_slots} onChange={e=>updateSlots(p,Number(e.target.value))}/></label></div>
-      {Array.from({length:p.required_slots},(_,i)=>i+1).map(slot=>{const assigned=assignments.find(a=>a.event_position_id===p.id&&a.slot_number===slot);return <div className="assignment-row" key={slot}><span>Vaga {slot}</span><select value={assigned?.volunteer_id??''} onChange={e=>assign(p,slot,e.target.value)} disabled={busy}><option value="">Selecionar Servo do Senhor...</option>{people.map(person=><option key={person.id} value={person.id}>{person.full_name}</option>)}</select></div>})}
-    </div>)}
-    {positions.length===0&&<div className="empty-state"><Users size={22}/><strong>Este evento ainda não tem funções</strong><p>Cadastre funções no painel ao lado e atualize o evento, ou adicione funções em breve.</p></div>}
+  <section className="panel qualification-panel"><button className="qualification-toggle" onClick={()=>setShowQualifications(v=>!v)}><span><ShieldCheck size={18}/> Qualificações da equipe</span><span>{showQualifications?'Recolher':'Configurar'}</span></button>{showQualifications&&<><p>Marque em quais funções cada Servo do Senhor está habilitado. O gerador só escala pessoas qualificadas.</p>{people.length===0?<div className="empty-state"><Users size={22}/><strong>Nenhum Servo do Senhor cadastrado</strong></div>:<div className="qualification-table-wrap"><table className="qualification-table"><thead><tr><th>Servo do Senhor</th>{functions.map(f=><th key={f.id}>{f.name}</th>)}</tr></thead><tbody>{people.map(person=><tr key={person.id}><td>{person.full_name}</td>{functions.map(f=><td key={f.id}><input aria-label={person.full_name+' - '+f.name} type="checkbox" checked={qualificationSet.has(person.id+':'+f.id)} onChange={e=>toggleQualification(person.id,f.id,e.target.checked)}/></td>)}</tr>)}</tbody></table></div>}</>}</section>
+  {selectedEvent&&<section className="panel event-detail"><div className="event-detail-head"><div><span className="eyebrow">REVISÃO DA ESCALA</span><h3>{selectedEvent.title}</h3><p>{new Date(selectedEvent.starts_at).toLocaleString('pt-BR',{dateStyle:'full',timeStyle:'short'})} até {new Date(selectedEvent.ends_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</p></div><div className="event-detail-actions"><span className={'status-pill '+(selectedEvent.status==='published'?'status-active':'status-off')}>{selectedEvent.status==='published'?'Publicado':'Rascunho'}</span><button className="secondary-button compact" onClick={generateSelected} disabled={busy||selectedEvent.status==='published'}><WandSparkles size={15}/> Gerar/recompor</button><button className="primary-button compact" onClick={publish} disabled={busy||selectedEvent.status==='published'}><Send size={15}/> Publicar</button><button className="user-actions button-delete" onClick={deleteEvent} disabled={busy}><Trash2 size={15}/></button></div></div>
+   <div className="position-list"><div className="position-list-head"><strong>Distribuição automática</strong><small>O sistema considera qualificação, indisponibilidade, conflito no mesmo evento e equilíbrio mensal. Vagas sem candidato elegível permanecem abertas.</small></div>
+    {positions.map(p=>{const peopleForPosition=assignments.filter(a=>a.event_position_id===p.id);return <div className="position-card" key={p.id}><div className="position-head"><strong>{functionMap.get(p.function_id)||'Função'}</strong><label>Vagas <input type="number" min="0" max="30" value={p.required_slots} disabled={selectedEvent.status==='published'} onChange={e=>updateSlots(p,Number(e.target.value))}/></label></div>{Array.from({length:p.required_slots},(_,i)=>i+1).map(slot=>{const assigned=peopleForPosition.find(a=>a.slot_number===slot);const person=people.find(x=>x.id===assigned?.volunteer_id);return <div className="assignment-row" key={slot}><span>Vaga {slot}</span><strong className={assigned?'assigned-name':'vacant-name'}>{person?.full_name??(assigned?'Designação registrada':'Vaga em aberto')}</strong></div>})}</div>})}
+    {positions.length===0&&<div className="empty-state"><Users size={22}/><strong>Este evento ainda não tem funções</strong><p>Cadastre funções e crie novamente os eventos para aplicar a configuração.</p></div>}
    </div>
   </section>}
  </section>
