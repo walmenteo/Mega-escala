@@ -3,6 +3,6 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   // Publicação em https://walmenteo.github.io/Mega-escala/
-  base: '/Mega-escala/',
+  base: './',
   plugins: [react()],
 })
