@@ -131,9 +131,10 @@ Deno.serve(async (req) => {
     if (!userId || userId === actorId) return json({ error: "Não é permitido alterar a própria conta por esta ação." }, 400);
     const { data: target } = await admin.from("profiles").select("role, username").eq("id", userId).single();
     if (!target || (actor.role !== "system_admin" && target.role === "system_admin")) return json({ error: "Usuário não autorizado." }, 404);
+    const { error: authError } = await admin.auth.admin.updateUserById(userId, { ban_duration: active ? "none" : "876000h" });
+    if (authError) return json({ error: authError.message }, 400);
     const { error } = await admin.from("profiles").update({ active }).eq("id", userId);
     if (error) return json({ error: error.message }, 400);
-    if (!active) await admin.auth.admin.signOut(userId, "global");
     await admin.from("audit_logs").insert({ actor_id: actorId, action: active ? "activate_user" : "deactivate_user", entity_type: "profile", entity_id: userId, details: { username: target.username } });
     return json({ success: true });
   }
