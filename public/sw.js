@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mega-escala-shell-v1'
+const CACHE_NAME = 'mega-escala-shell-v2'
 const APP_ROOT = '/Mega-escala/'
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll([APP_ROOT, APP_ROOT + 'manifest.webmanifest'])))
