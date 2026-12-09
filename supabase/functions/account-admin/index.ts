@@ -92,7 +92,7 @@ Deno.serve(async (req) => {
     const username = normalizeUsername(body.username);
     const fullName = String(body.full_name ?? "").trim();
     const role = body.role === "leader" ? "leader" : "volunteer";
-    if (username.length < 3 || !fullName) return json({ error: "Informe nome e usuário com pelo menos 3 caracteres." }, 400);
+    if (username.length < 3 || !fullName || username === "admin") return json({ error: "Informe nome e usuário válido com pelo menos 3 caracteres. O usuário admin é reservado." }, 400);
     const temporaryPassword = Deno.env.get("TEMPORARY_USER_PASSWORD");
     if (!temporaryPassword) return json({ error: "Senha temporária não configurada no servidor." }, 500);
     const { data, error } = await admin.auth.admin.createUser({
@@ -143,10 +143,20 @@ Deno.serve(async (req) => {
     if (!userId || userId === actorId) return json({ error: "Não é permitido excluir a própria conta." }, 400);
     const { data: target } = await admin.from("profiles").select("role, username").eq("id", userId).single();
     if (!target || (actor.role !== "system_admin" && target.role === "system_admin")) return json({ error: "Usuário não autorizado." }, 404);
-    const { error } = await admin.auth.admin.deleteUser(userId);
-    if (error) return json({ error: error.message }, 400);
-    await admin.from("audit_logs").insert({ actor_id: actorId, action: "delete_user", entity_type: "profile", entity_id: userId, details: { username: target.username } });
-    return json({ success: true });
+    // Exclusão lógica: preserva o histórico de escalas e vínculos antigos.
+    // A conta Auth é banida e recebe identificador interno descartável.
+    await admin.from("audit_logs").insert({ actor_id: actorId, action: "delete_user", entity_type: "profile", entity_id: userId, details: { username: target.username, mode: "soft_delete" } });
+    const { error: authError } = await admin.auth.admin.updateUserById(userId, {
+      email: `removed+${userId}@megaescala.invalid`,
+      password: crypto.randomUUID(),
+      ban_duration: "876000h",
+    });
+    if (authError) return json({ error: authError.message }, 400);
+    const { error: profileError } = await admin.from("profiles").update({
+      active: false, username: null, full_name: "Usuário removido", phone: null,
+    }).eq("id", userId);
+    if (profileError) return json({ error: profileError.message }, 400);
+    return json({ success: true, preserved_history: true });
   }
 
   if (action === "finish_bootstrap") {
