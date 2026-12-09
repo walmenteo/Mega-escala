@@ -47,7 +47,7 @@ export default function ScheduleManager(){
   const [ev,fn,pr]=await Promise.all([
    supabase.from('events').select('id,title,description,starts_at,ends_at,status').order('starts_at',{ascending:true}),
    supabase.from('church_functions').select('id,name,active,display_order').order('display_order'),
-   supabase.from('profiles').select('id,full_name,role,active').eq('active',true).eq('role','volunteer').order('full_name')
+   supabase.from('profiles').select('id,full_name,role,active').eq('active',true).in('role',['leader','volunteer']).order('full_name')
   ])
   if(ev.error){setError('Não foi possível carregar os eventos: '+ev.error.message);return}
   if(fn.error){setError('Não foi possível carregar as funções: '+fn.error.message);return}
@@ -98,7 +98,7 @@ export default function ScheduleManager(){
  async function generateAssignments(eventRows:EventRow[]){
   if(!supabase||!eventRows.length)return
   const [teamRes,qualRes,availRes,ruleRes,monthlyRes,allEventsRes,allAssignmentsRes]=await Promise.all([
-   supabase.from('profiles').select('id,full_name,role,active,max_monthly_assignments,avoid_consecutive_days').eq('active',true).eq('role','volunteer'),
+   supabase.from('profiles').select('id,full_name,role,active,max_monthly_assignments,avoid_consecutive_days').eq('active',true).in('role',['leader','volunteer']),
    supabase.from('volunteer_qualifications').select('user_id,function_id,qualified').eq('qualified',true),
    supabase.from('volunteer_availability').select('user_id,available_date,period,is_available'),
    supabase.from('volunteer_recurring_rules').select('user_id,weekday,period,is_available'),
