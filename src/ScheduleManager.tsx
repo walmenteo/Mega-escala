@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { CalendarPlus, RefreshCw, Save, Users, ClipboardList, Send, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { CalendarPlus, RefreshCw, Users, ClipboardList, Send, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 
 type ChurchFunction = { id:string; name:string; active:boolean; display_order:number }
@@ -54,7 +54,6 @@ export default function ScheduleManager(){
  useEffect(()=>{loadBase()},[loadBase])
  useEffect(()=>{loadSelected(selected)},[selected,loadSelected])
  const selectedEvent=events.find(e=>e.id===selected)
- const personMap=useMemo(()=>new Map(people.map(p=>[p.id,p.full_name])),[people])
  const functionMap=useMemo(()=>new Map(functions.map(f=>[f.id,f.name])),[functions])
 
  async function createEvent(e:FormEvent){
@@ -84,11 +83,11 @@ export default function ScheduleManager(){
   const {error:e}=await supabase.from('event_positions').update({required_slots:qty}).eq('id',position.id)
   if(e){setError('Não foi possível salvar a quantidade de vagas: '+e.message);await loadSelected(selected)}
  }
- async function addFunction(e:FormEvent){
-  e.preventDefault();if(!supabase||!newFunction.trim())return
+ async function addFunction(formEvent:FormEvent){
+  formEvent.preventDefault();if(!supabase||!newFunction.trim())return
   setBusy(true);setError('')
-  const {error:e}=await supabase.from('church_functions').insert({name:newFunction.trim(),display_order:functions.length+1})
-  if(e)setError('Não foi possível cadastrar a função: '+e.message)
+  const {error:insertError}=await supabase.from('church_functions').insert({name:newFunction.trim(),display_order:functions.length+1})
+  if(insertError)setError('Não foi possível cadastrar a função: '+insertError.message)
   else{setNewFunction('');setNotice('Função adicionada e salva.');await loadBase()}
   setBusy(false)
  }
