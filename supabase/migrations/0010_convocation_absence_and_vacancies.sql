@@ -55,6 +55,13 @@ begin
       and mr.day_pattern=case when extract(day from v_event.starts_at at time zone 'America/Sao_Paulo')::int%2=0 then 'even' else 'odd' end
       and mr.period in ('all_day',v_period))
   order by
+    case when coalesce(p.avoid_consecutive_days,true) and exists(
+      select 1 from public.assignments ax join public.events ex on ex.id=ax.event_id
+      where ax.volunteer_id=p.id and ax.status in ('assigned','confirmed')
+      and (ex.starts_at at time zone 'America/Sao_Paulo')::date
+          between (v_event.starts_at at time zone 'America/Sao_Paulo')::date-1
+              and (v_event.starts_at at time zone 'America/Sao_Paulo')::date+1
+    ) then 1 else 0 end asc,
     (select count(*) from public.assignments ax join public.events ex on ex.id=ax.event_id
      where ax.volunteer_id=p.id and ax.status in ('assigned','confirmed')
      and date_trunc('month',ex.starts_at at time zone 'America/Sao_Paulo')=date_trunc('month',v_event.starts_at at time zone 'America/Sao_Paulo')) asc,
