@@ -16,20 +16,20 @@ declare
   v_action text;
 begin
   if tg_op = 'INSERT' then
-    v_new := to_jsonb(new);
-    v_entity_id := v_new ->> 'id';
+    v_new := to_jsonb(new) - 'phone';
+    v_entity_id := coalesce(v_new ->> 'id', concat_ws(':', v_new ->> 'user_id', v_new ->> 'function_id'));
     v_action := 'insert_' || tg_table_name;
   elsif tg_op = 'UPDATE' then
-    v_old := to_jsonb(old);
-    v_new := to_jsonb(new);
-    v_entity_id := coalesce(v_new ->> 'id', v_old ->> 'id');
+    v_old := to_jsonb(old) - 'phone';
+    v_new := to_jsonb(new) - 'phone';
+    v_entity_id := coalesce(v_new ->> 'id', v_old ->> 'id', concat_ws(':', v_new ->> 'user_id', v_new ->> 'function_id'));
     if v_old = v_new then
       return new;
     end if;
     v_action := 'update_' || tg_table_name;
   else
-    v_old := to_jsonb(old);
-    v_entity_id := v_old ->> 'id';
+    v_old := to_jsonb(old) - 'phone';
+    v_entity_id := coalesce(v_old ->> 'id', concat_ws(':', v_old ->> 'user_id', v_old ->> 'function_id'));
     v_action := 'delete_' || tg_table_name;
   end if;
 
@@ -66,6 +66,16 @@ for each row execute function public.log_mega_escala_change();
 drop trigger if exists audit_assignments_changes on public.assignments;
 create trigger audit_assignments_changes
 after insert or update or delete on public.assignments
+for each row execute function public.log_mega_escala_change();
+
+drop trigger if exists audit_profiles_changes on public.profiles;
+create trigger audit_profiles_changes
+after insert or update or delete on public.profiles
+for each row execute function public.log_mega_escala_change();
+
+drop trigger if exists audit_volunteer_qualifications_changes on public.volunteer_qualifications;
+create trigger audit_volunteer_qualifications_changes
+after insert or update or delete on public.volunteer_qualifications
 for each row execute function public.log_mega_escala_change();
 
 drop trigger if exists audit_church_functions_changes on public.church_functions;
