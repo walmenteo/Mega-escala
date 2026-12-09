@@ -88,6 +88,28 @@ Deno.serve(async (req) => {
     return json({ error: "Apenas a liderança pode executar esta operação." }, 403);
   }
 
+  if (action === "reset_test_environment") {
+    if (actor.role !== "system_admin") return json({ error: "Somente o administrador principal pode limpar o ambiente." }, 403);
+    if (String(body.confirmation ?? "") !== "ZERAR MEGA ESCALA") return json({ error: "Confirmação inválida." }, 400);
+    const currentPassword = String(body.current_password ?? "");
+    if (!currentPassword || !userData.user.email) return json({ error: "Informe a senha atual do administrador." }, 400);
+    const { data: verified, error: verifyError } = await admin.auth.signInWithPassword({
+      email: userData.user.email,
+      password: currentPassword,
+    });
+    if (verifyError || verified.user?.id !== actorId) return json({ error: "Senha atual do administrador incorreta." }, 401);
+    const { data: deletedIds, error: resetError } = await admin.rpc("reset_mega_escala_test_environment", { p_actor: actorId });
+    if (resetError) return json({ error: "Falha ao limpar os dados: " + resetError.message }, 500);
+    const ids = Array.isArray(deletedIds) ? deletedIds as string[] : [];
+    const failures: string[] = [];
+    for (const userId of ids) {
+      const { error: deleteError } = await admin.auth.admin.deleteUser(userId);
+      if (deleteError) failures.push(userId);
+    }
+    if (failures.length) return json({ success: false, deleted_accounts: ids.length - failures.length, auth_cleanup_pending: failures.length, message: "Os dados operacionais foram limpos, mas algumas contas Auth precisam de remoção manual." }, 207);
+    return json({ success: true, deleted_accounts: ids.length, admin_preserved: true });
+  }
+
   if (action === "create_user") {
     const username = normalizeUsername(body.username);
     const fullName = String(body.full_name ?? "").trim();
