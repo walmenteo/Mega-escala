@@ -30,6 +30,7 @@ Deno.serve(async (req) => {
   if (!url || !serviceKey) return json({ error: "Função sem configuração administrativa." }, 500);
 
   const admin = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
+  const authVerifier = createClient(url, Deno.env.get("SUPABASE_ANON_KEY") ?? serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
   const authHeader = req.headers.get("Authorization");
   const bootstrapSecret = Deno.env.get("BOOTSTRAP_SECRET");
 
@@ -93,7 +94,7 @@ Deno.serve(async (req) => {
     if (String(body.confirmation ?? "") !== "ZERAR MEGA ESCALA") return json({ error: "Confirmação inválida." }, 400);
     const currentPassword = String(body.current_password ?? "");
     if (!currentPassword || !userData.user.email) return json({ error: "Informe a senha atual do administrador." }, 400);
-    const { data: verified, error: verifyError } = await admin.auth.signInWithPassword({
+    const { data: verified, error: verifyError } = await authVerifier.auth.signInWithPassword({
       email: userData.user.email,
       password: currentPassword,
     });
