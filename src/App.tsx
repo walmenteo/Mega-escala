@@ -86,7 +86,6 @@ export default function App(){
   }catch(err){setError(err instanceof Error?err.message:'Não foi possível limpar o ambiente.')}
   finally{setBusy(false)}
  }
- async function editLeaderName(u:Profile){const fullName=prompt('Novo nome completo do Líder:',u.full_name)?.trim();if(!fullName||fullName===u.full_name)return;if(fullName.length<3){setError('Informe um nome com pelo menos 3 caracteres.');return}setBusy(true);setError('');setNotice('');try{await invokeAdmin({action:'update_leader_name',user_id:u.id,full_name:fullName});setNotice('Nome do Líder atualizado com sucesso.');await loadUsers()}catch(e){setError(e instanceof Error?e.message:'Não foi possível atualizar o nome.')}finally{setBusy(false)}}
 
  if(loading)return <main className="center-screen"><LoaderCircle className="spin" size={28}/><span>Carregando Mega Escala...</span></main>
  if(!isSupabaseConfigured||!supabase)return <main className="center-screen"><section className="auth-card setup-card"><Brand/><span className="eyebrow">CONFIGURAÇÃO INICIAL</span><h1>Conecte seu ambiente</h1><p>Configure VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY no ambiente de publicação. Nunca coloque a chave secret no navegador.</p></section><Credit/></main>
