@@ -5,7 +5,7 @@ import { supabase } from './lib/supabase'
 type ChurchFunction = { id:string; name:string; active:boolean; display_order:number }
 type EventRow = { id:string; title:string; description:string|null; starts_at:string; ends_at:string; status:'draft'|'published'|'cancelled' }
 type Position = { id:string; event_id:string; function_id:string; required_slots:number; priority:number }
-type Person = { id:string; full_name:string; role:string; active:boolean }
+type Person = { id:string; full_name:string; role:string; active:boolean; max_monthly_assignments?:number; avoid_consecutive_days?:boolean }
 type Assignment = { id:string; event_id:string; event_position_id:string; volunteer_id:string; slot_number:number; status:string }
 type Qualification = { user_id:string; function_id:string; qualified:boolean }
 type Availability = { user_id:string; available_date:string; period:string; is_available:boolean }
@@ -101,7 +101,7 @@ export default function ScheduleManager(){
  async function generateAssignments(eventRows:EventRow[]){
   if(!supabase||!eventRows.length)return
   const [teamRes,qualRes,availRes,ruleRes,allEventsRes,allAssignmentsRes]=await Promise.all([
-   supabase.from('profiles').select('id,full_name,role,active').eq('active',true).eq('role','volunteer'),
+   supabase.from('profiles').select('id,full_name,role,active,max_monthly_assignments,avoid_consecutive_days').eq('active',true).eq('role','volunteer'),
    supabase.from('volunteer_qualifications').select('user_id,function_id,qualified').eq('qualified',true),
    supabase.from('volunteer_availability').select('user_id,available_date,period,is_available'),
    supabase.from('volunteer_recurring_rules').select('user_id,weekday,period,is_available'),
@@ -138,6 +138,7 @@ export default function ScheduleManager(){
      if(existing.some(a=>a.event_position_id===p.id&&a.slot_number===slot))continue
      const candidates=team.filter(person=>{
       if(used.has(person.id)||!qualified.has(person.id+':'+p.function_id))return false
+      if((monthlyCount.get(person.id+':'+month)??0)>=(person.max_monthly_assignments??4))return false
       const busyIntervals=occupied.get(person.id)??[]
       if(busyIntervals.some(x=>new Date(ev.starts_at)<new Date(x.ends_at)&&new Date(ev.ends_at)>new Date(x.starts_at)))return false
       const specific=avail.filter(a=>a.user_id===person.id&&a.available_date===day&&(a.period==='all_day'||a.period===period))
@@ -150,7 +151,7 @@ export default function ScheduleManager(){
       const score=(person:Person)=>{
        const count=monthlyCount.get(person.id+':'+month)??0
        const prior=lastDates.get(person.id)??[]
-       const consecutive=prior.some(d=>dayDistance(d,day)===1)?80:0
+       const consecutive=person.avoid_consecutive_days!==false&&prior.some(d=>dayDistance(d,day)===1)?80:0
        const sameRole=functionCount.get(person.id+':'+p.function_id)??0
        return count*100+consecutive+sameRole*20
       }
