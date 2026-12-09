@@ -1,227 +1,86 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import {
-  Activity, Bell, CalendarCheck, CalendarDays, ChevronDown, Church,
-  ClipboardList, Cog, Home, LoaderCircle,
-  LockKeyhole, LogOut, Mail, Menu, Settings, ShieldCheck, SlidersHorizontal,
-  Users, UserRound, AlertCircle, ArrowRightLeft, Star,
-} from 'lucide-react'
+import { Activity, Bell, CalendarCheck, CalendarDays, ChevronDown, Church, Cog, Home, LoaderCircle, LockKeyhole, LogOut, Menu, Settings, ShieldCheck, SlidersHorizontal, Users, UserRound, AlertCircle, ArrowRightLeft, Star, Plus, RotateCcw, UserX, Trash2, CheckCircle2, KeyRound } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
-type Profile = {
-  id: string
-  full_name: string
-  role: 'leader' | 'volunteer'
-  active: boolean
+type Profile = { id:string; full_name:string; username:string|null; role:'system_admin'|'leader'|'volunteer'; active:boolean; must_change_password:boolean }
+type NavItem = { label:string; icon:typeof Home }
+const volunteerNav:NavItem[]=[{label:'Painel principal',icon:Home},{label:'Minha escala',icon:CalendarCheck},{label:'Escala geral',icon:CalendarDays},{label:'Solicitações',icon:ArrowRightLeft},{label:'Notificações',icon:Bell},{label:'Meu perfil',icon:UserRound}]
+
+export default function App(){
+ const [session,setSession]=useState<Session|null>(null),[profile,setProfile]=useState<Profile|null>(null),[users,setUsers]=useState<Profile[]>([])
+ const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[username,setUsername]=useState(''),[password,setPassword]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('')
+ const [showBootstrap,setShowBootstrap]=useState(false),[bootstrapSecret,setBootstrapSecret]=useState('')
+ const [newPassword,setNewPassword]=useState(''),[confirmPassword,setConfirmPassword]=useState('')
+ const [activePage,setActivePage]=useState('Painel principal'),[settingsOpen,setSettingsOpen]=useState(false),[mobileNavOpen,setMobileNavOpen]=useState(false)
+ const [showCreate,setShowCreate]=useState(false),[newName,setNewName]=useState(''),[newUsername,setNewUsername]=useState(''),[newRole,setNewRole]=useState<'leader'|'volunteer'>('volunteer')
+
+ useEffect(()=>{if(!supabase){setLoading(false);return}let alive=true
+  supabase.auth.getSession().then(({data})=>{if(alive){setSession(data.session);setLoading(false)}})
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,next)=>{if(alive){setSession(next);if(!next){setProfile(null);setUsers([])}}})
+  return()=>{alive=false;subscription.unsubscribe()}
+ },[])
+ const loadProfile=useCallback(async()=>{if(!supabase||!session?.user)return
+  const {data,error:e}=await supabase.from('profiles').select('id,full_name,username,role,active,must_change_password').eq('id',session.user.id).single()
+  if(e){setError('Não foi possível localizar seu perfil. Verifique a migração 0002 e o cadastro.');return}
+  setProfile(data as Profile);setError('')
+ },[session])
+ useEffect(()=>{loadProfile()},[loadProfile])
+ const loadUsers=useCallback(async()=>{if(!supabase||!profile||!['leader','system_admin'].includes(profile.role))return
+  const {data,error:e}=await supabase.from('profiles').select('id,full_name,username,role,active,must_change_password').order('full_name')
+  if(e){setError('Não foi possível carregar os usuários.');return}setUsers((data??[]) as Profile[])
+ },[profile])
+ useEffect(()=>{loadUsers()},[loadUsers])
+ async function invokeAdmin(payload:Record<string,unknown>,headers?:Record<string,string>){
+  if(!supabase)throw new Error('Supabase não configurado.')
+  const {data,error:e}=await supabase.functions.invoke('account-admin',{body:payload,headers})
+  if(e)throw new Error(e.message)
+  if(data?.error)throw new Error(data.error)
+  return data
+ }
+ async function login(e:FormEvent){e.preventDefault();if(!supabase)return;setBusy(true);setError('');const {error:e2}=await supabase.auth.signInWithPassword({email:`${username.trim().toLowerCase()}@megaescala.app`,password});if(e2)setError('Usuário ou senha incorretos.');setBusy(false)}
+ async function bootstrap(e:FormEvent){e.preventDefault();setBusy(true);setError('');setNotice('');try{await invokeAdmin({action:'bootstrap'},{'x-bootstrap-secret':bootstrapSecret});setNotice('Administrador inicial criado. Entre com o usuário admin e a senha temporária configurada no Supabase.');setShowBootstrap(false);setBootstrapSecret('')}catch(e){setError(e instanceof Error?e.message:'Falha no provisionamento.')}finally{setBusy(false)}}
+ async function changePassword(e:FormEvent){e.preventDefault();if(newPassword.length<10){setError('Use pelo menos 10 caracteres na nova senha.');return}if(newPassword!==confirmPassword){setError('As senhas não conferem.');return}setBusy(true);setError('');try{await invokeAdmin({action:'complete_password_change',new_password:newPassword});await loadProfile();setNewPassword('');setConfirmPassword('');setNotice('Senha atualizada com sucesso.')}catch(e){setError(e instanceof Error?e.message:'Não foi possível alterar a senha.')}finally{setBusy(false)}}
+ async function logout(){if(supabase)await supabase.auth.signOut();setPassword('');setSettingsOpen(false)}
+ async function createUser(e:FormEvent){e.preventDefault();setBusy(true);setError('');setNotice('');try{await invokeAdmin({action:'create_user',username:newUsername,full_name:newName,role:newRole});setNotice(`Usuário ${newUsername} criado com senha temporária. Ele deverá trocá-la no primeiro acesso.`);setNewName('');setNewUsername('');setNewRole('volunteer');setShowCreate(false);await loadUsers()}catch(e){setError(e instanceof Error?e.message:'Falha ao cadastrar usuário.')}finally{setBusy(false)}}
+ async function userAction(action:'reset_password'|'set_active'|'delete_user',u:Profile){if(action==='delete_user'&&!confirm(`Excluir definitivamente ${u.full_name}? Esta ação não pode ser desfeita.`))return;if(action==='reset_password'&&!confirm(`Redefinir a senha de ${u.full_name}? Ele deverá criar uma nova senha ao entrar.`))return;setBusy(true);setError('');setNotice('');try{await invokeAdmin({action,user_id:u.id,...(action==='set_active'?{active:!u.active}:{})});setNotice(action==='reset_password'?'Senha redefinida. A pessoa deverá trocá-la no próximo acesso.':action==='delete_user'?'Usuário excluído.':u.active?'Usuário desativado.':'Usuário ativado.');await loadUsers()}catch(e){setError(e instanceof Error?e.message:'Operação não concluída.')}finally{setBusy(false)}}
+ async function finishBootstrap(){if(!confirm('O primeiro Líder já foi cadastrado? Ao continuar, o administrador inicial será desativado e o controle ficará com a liderança.'))return;setBusy(true);try{await invokeAdmin({action:'finish_bootstrap'});await logout()}catch(e){setError(e instanceof Error?e.message:'Não foi possível encerrar o provisionamento.')}finally{setBusy(false)}}
+
+ if(loading)return <main className="center-screen"><LoaderCircle className="spin" size={28}/><span>Carregando Mega Escala...</span></main>
+ if(!isSupabaseConfigured||!supabase)return <main className="center-screen"><section className="auth-card setup-card"><Brand/><span className="eyebrow">CONFIGURAÇÃO INICIAL</span><h1>Conecte seu ambiente</h1><p>Configure VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY no ambiente de publicação. Nunca coloque a chave secret no navegador.</p></section><Credit/></main>
+ if(!session)return <main className="center-screen login-screen"><section className="auth-card login-card"><Brand/><div className="login-heading"><span className="eyebrow">MEGA CHURCH · ORGANIZAÇÃO E SERVIÇO</span><h1>Bem-vindo de volta.</h1><p>Acesse sua escala e seus compromissos.</p></div>
+  <form onSubmit={login}><label htmlFor="username">Usuário</label><div className="input-wrap"><UserRound size={18}/><input id="username" autoComplete="username" placeholder="Seu usuário" value={username} onChange={e=>setUsername(e.target.value)} required/></div><label htmlFor="password">Senha</label><div className="input-wrap"><LockKeyhole size={18}/><input id="password" type="password" autoComplete="current-password" placeholder="Sua senha" value={password} onChange={e=>setPassword(e.target.value)} required/></div>{error&&<p className="feedback error"><AlertCircle size={16}/>{error}</p>}{notice&&<p className="feedback success"><CheckCircle2 size={16}/>{notice}</p>}<button className="primary-button" disabled={busy}>{busy?<LoaderCircle className="spin" size={18}/>:null}Entrar no Mega Escala</button></form>
+  <button className="text-button" onClick={()=>{setShowBootstrap(v=>!v);setError('');setNotice('')}}>Primeiro acesso administrativo</button>
+  {showBootstrap&&<form className="bootstrap-box" onSubmit={bootstrap}><strong>Provisionar administrador inicial</strong><p>Informe a chave de provisionamento definida nos Secrets da Edge Function no Supabase. Ela não fica salva no navegador.</p><input type="password" placeholder="Chave de provisionamento" value={bootstrapSecret} onChange={e=>setBootstrapSecret(e.target.value)} required/>{error&&<p className="feedback error">{error}</p>}<button className="secondary-button" disabled={busy}>Criar administrador inicial</button></form>}
+  <p className="login-note">O acesso é fornecido pela liderança da igreja. Não há cadastro público.</p></section><Credit/></main>
+ if(!profile)return <main className="center-screen"><section className="auth-card setup-card"><Brand/><LoaderCircle className="spin" size={24}/><h1>Preparando seu acesso</h1><p>Consultando seu cadastro no banco de dados.</p>{error&&<p className="feedback error">{error}</p>}<button className="secondary-button" onClick={logout}>Sair</button></section></main>
+ if(!profile.active)return <main className="center-screen"><section className="auth-card setup-card"><Brand/><h1>Acesso desativado</h1><p>Converse com a liderança da Mega Church.</p><button className="secondary-button" onClick={logout}>Sair</button></section></main>
+ if(profile.must_change_password)return <main className="center-screen"><section className="auth-card setup-card"><Brand/><span className="eyebrow">PRIMEIRO ACESSO · SEGURANÇA</span><h1>Crie sua senha pessoal</h1><p>Por segurança, você precisa substituir a senha temporária antes de continuar.</p><form className="stack-form" onSubmit={changePassword}><label>Nova senha</label><input type="password" minLength={10} autoComplete="new-password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} placeholder="Mínimo de 10 caracteres" required/><label>Confirme a nova senha</label><input type="password" minLength={10} autoComplete="new-password" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)} placeholder="Digite novamente" required/>{error&&<p className="feedback error">{error}</p>}<button className="primary-button" disabled={busy}>{busy?'Salvando...':'Salvar nova senha'}</button></form><button className="text-button" onClick={logout}>Sair</button></section></main>
+
+ const isAdmin=profile.role==='system_admin'||profile.role==='leader',isSystemAdmin=profile.role==='system_admin',firstName=profile.full_name.trim().split(' ')[0]||profile.username||'Olá'
+ const today=new Intl.DateTimeFormat('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'}).format(new Date())
+ const navItems=isAdmin?[...volunteerNav,{label:'Administração',icon:Settings}]:volunteerNav
+ return <main className="dashboard-shell">{mobileNavOpen&&<button className="mobile-scrim" onClick={()=>setMobileNavOpen(false)} aria-label="Fechar menu"/>}
+  <aside className={`sidebar ${mobileNavOpen?'sidebar-open':''}`}><div className="sidebar-brand"><div className="logo-placeholder"><Church size={30}/><span>LOGOTIPO<br/>DA IGREJA</span></div><div className="brand-copy"><strong>Mega <em>Escala</em></strong><small>Servindo com excelência</small></div></div><div className="sidebar-divider"/>
+   <nav className="main-nav">{navItems.map(({label,icon:Icon})=><button key={label} className={`nav-link ${activePage===label?'active':''}`} onClick={()=>{setActivePage(label);setMobileNavOpen(false)}}><Icon size={19}/><span>{label}</span></button>)}</nav>
+   <div className="sidebar-verse"><Star size={15}/><p>“Cada um exerça o dom que recebeu para servir os outros.”</p><span>1 Pedro 4:10</span></div><div className="sidebar-bottom"><span className="online-dot"/> Sistema conectado</div>
+  </aside>
+  <section className="workspace"><header className="topbar"><button className="mobile-menu-button icon-button" onClick={()=>setMobileNavOpen(true)} aria-label="Abrir menu"><Menu size={20}/></button><div className="topbar-brand"><span className="eyebrow">MEGA CHURCH</span><strong>Mega <em>Escala</em></strong></div><div className="topbar-spacer"/><div className="today-block"><CalendarDays size={18}/><span>{today}</span></div><div className="topbar-divider"/><button className="icon-button" onClick={()=>setActivePage('Notificações')} aria-label="Notificações"><Bell size={19}/></button>
+   <div className="settings-wrap"><button className={`icon-button settings-button ${settingsOpen?'selected':''}`} onClick={()=>setSettingsOpen(v=>!v)} aria-label="Configurações"><Cog size={21}/></button>{settingsOpen&&<><button className="dropdown-dismiss" onClick={()=>setSettingsOpen(false)} aria-label="Fechar configurações"/><div className="settings-menu"><div className="settings-menu-title"><Settings size={16}/> Acesso rápido</div>{isAdmin&&<button className="settings-menu-item" onClick={()=>{setActivePage('Administração');setSettingsOpen(false)}}><Users size={17}/><span>Gerenciar usuários</span></button>}<button className="settings-menu-item" onClick={()=>{setActivePage('Meu perfil');setSettingsOpen(false)}}><UserRound size={17}/><span>Meu perfil</span></button><div className="menu-separator"/><button className="settings-menu-item logout-item" onClick={logout}><LogOut size={17}/><span>Sair do sistema</span></button></div></>}</div>
+   <button className="account-chip" onClick={()=>setActivePage('Meu perfil')}><span className="avatar">{firstName.slice(0,1).toUpperCase()}</span><span className="account-name">{firstName}</span><ChevronDown size={14}/></button></header>
+   <div className="page-content">{error&&<p className="feedback error"><AlertCircle size={16}/>{error}</p>}{notice&&<p className="feedback success"><CheckCircle2 size={16}/>{notice}</p>}
+    {activePage==='Painel principal'?<><section className="hero-banner"><div className="hero-copy"><span className="eyebrow">{isAdmin?'ÁREA DE LIDERANÇA':'ORGANIZAÇÃO E SERVIÇO'}</span><h1>Olá, <span>{firstName}</span>.</h1><p>{isAdmin?'Organize a equipe e prepare os próximos momentos de serviço.':'Sua dedicação faz parte de algo maior. Confira seus próximos compromissos.'}</p></div><div className="hero-art"><div className="hero-cross">✝</div><div className="hero-orbit"/></div></section>
+     <div className="section-heading"><div><span className="eyebrow">VISÃO GERAL</span><h2>Seu espaço de serviço</h2></div><span className="role-pill"><ShieldCheck size={14}/>{isSystemAdmin?'Administrador inicial':profile.role==='leader'?'Líder':'Servo do Senhor'}</span></div>
+     <section className="feature-grid"><button className="feature-card feature-primary" onClick={()=>setActivePage('Minha escala')}><span className="feature-icon"><CalendarCheck size={27}/></span><div><h3>Minha escala</h3><p>Seus próximos eventos e compromissos.</p></div><span className="feature-link">Ver minha escala →</span></button><button className="feature-card" onClick={()=>setActivePage('Escala geral')}><span className="feature-icon"><CalendarDays size={25}/></span><div><h3>Escala geral</h3><p>Programação da equipe.</p></div></button><button className="feature-card" onClick={()=>setActivePage('Notificações')}><span className="feature-icon"><Bell size={25}/></span><div><h3>Notificações</h3><p>Avisos e atualizações importantes.</p></div></button><button className="feature-card" onClick={()=>setActivePage('Meu perfil')}><span className="feature-icon"><UserRound size={25}/></span><div><h3>Meu perfil</h3><p>Seus dados e preferências.</p></div></button></section>
+     {isSystemAdmin&&<section className="panel bootstrap-panel"><div><span className="eyebrow">CONFIGURAÇÃO INICIAL</span><h3>Cadastre o primeiro Líder da igreja</h3><p>Depois que ele acessar, finalize o provisionamento para desativar esta conta administrativa inicial.</p></div><button className="primary-button" onClick={()=>{setActivePage('Administração');setShowCreate(true);setNewRole('leader')}}>Cadastrar primeiro Líder</button></section>}
+    </>:activePage==='Administração'&&isAdmin?<section className="panel admin-panel"><div className="admin-heading"><div><span className="eyebrow">CONTROLE DE ACESSO</span><h2>Usuários do Mega Escala</h2><p>Cadastre e gerencie Líderes e Servos do Senhor.</p></div><button className="primary-button compact" onClick={()=>setShowCreate(true)}><Plus size={17}/> Cadastrar usuário</button></div>
+      {showCreate&&<form className="create-user-form" onSubmit={createUser}><div className="form-title"><strong>Novo usuário</strong><button type="button" className="text-button" onClick={()=>setShowCreate(false)}>Cancelar</button></div><label>Nome completo</label><input value={newName} onChange={e=>setNewName(e.target.value)} placeholder="Nome e sobrenome" required/><label>Nome de usuário para login</label><input value={newUsername} onChange={e=>setNewUsername(e.target.value)} placeholder="Ex.: maria.silva" minLength={3} pattern="[A-Za-z0-9._-]+" required/><label>Perfil</label><select value={newRole} onChange={e=>setNewRole(e.target.value as 'leader'|'volunteer')}><option value="volunteer">Servo do Senhor</option><option value="leader">Líder</option></select><p className="form-hint">A senha temporária é definida nos Secrets do servidor. No primeiro acesso, a pessoa será obrigada a criar uma senha pessoal.</p><button className="primary-button" disabled={busy}>{busy?'Cadastrando...':'Criar usuário'}</button></form>}
+      <div className="user-table-wrap"><table className="user-table"><thead><tr><th>Pessoa</th><th>Perfil</th><th>Status</th><th>Ações</th></tr></thead><tbody>{users.filter(u=>u.role!=='system_admin').map(u=><tr key={u.id}><td><strong>{u.full_name}</strong><small>@{u.username??'sem usuário'}</small></td><td>{u.role==='leader'?'Líder':'Servo do Senhor'}</td><td><span className={`status-pill ${u.active?'status-active':'status-off'}`}>{u.active?'Ativo':'Inativo'}</span></td><td><div className="user-actions"><button title="Redefinir senha" onClick={()=>userAction('reset_password',u)} disabled={busy}><RotateCcw size={16}/></button><button title={u.active?'Desativar':'Ativar'} onClick={()=>userAction('set_active',u)} disabled={busy}><UserX size={16}/></button><button title="Excluir usuário" onClick={()=>userAction('delete_user',u)} disabled={busy}><Trash2 size={16}/></button></div></td></tr>)}</tbody></table>{users.filter(u=>u.role!=='system_admin').length===0&&<div className="empty-state"><Users size={24}/><strong>Nenhum usuário cadastrado</strong><p>Comece criando o primeiro acesso da equipe.</p></div>}</div>
+      {isSystemAdmin&&<div className="bootstrap-finish"><div><strong>Concluir configuração inicial</strong><p>Depois de cadastrar o Líder correto, encerre o acesso administrativo temporário.</p></div><button className="secondary-button" onClick={finishBootstrap}>Finalizar provisionamento</button></div>}
+     </section>:<section className="panel page-placeholder"><span className="feature-icon"><Cog size={27}/></span><span className="eyebrow">MEGA ESCALA</span><h2>{activePage}</h2><p>Esta área será conectada às operações de escala, disponibilidade e notificações na próxima etapa.</p><button className="secondary-button" onClick={()=>setActivePage('Painel principal')}>Voltar ao painel</button></section>}
+   </div><footer className="app-footer"><span>Mega Escala <small>v0.3 · MEGA CHURCH</small></span><span>Desenvolvido por Walmen Teodoro</span><span className="footer-secure"><ShieldCheck size={14}/> Ambiente protegido</span></footer>
+  </section>
+ </main>
 }
-
-type NavItem = { label: string; icon: typeof Home }
-
-const volunteerNav: NavItem[] = [
-  { label: 'Painel principal', icon: Home },
-  { label: 'Minha escala', icon: CalendarCheck },
-  { label: 'Escala geral', icon: CalendarDays },
-  { label: 'Solicitações', icon: ArrowRightLeft },
-  { label: 'Notificações', icon: Bell },
-  { label: 'Meu perfil', icon: UserRound },
-]
-
-const leaderActions = [
-  { label: 'Cadastrar usuário', icon: Users },
-  { label: 'Editar cadastros', icon: UserRound },
-  { label: 'Redefinir senha', icon: LockKeyhole },
-  { label: 'Ativar / desativar', icon: Activity },
-  { label: 'Excluir usuário', icon: UserRound },
-  { label: 'Funções e qualificações', icon: ShieldCheck },
-  { label: 'Configurações do sistema', icon: SlidersHorizontal },
-]
-
-export default function App() {
-  const [session, setSession] = useState<Session | null>(null)
-  const [profile, setProfile] = useState<Profile | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [submitting, setSubmitting] = useState(false)
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const [activePage, setActivePage] = useState('Painel principal')
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [mobileNavOpen, setMobileNavOpen] = useState(false)
-
-  useEffect(() => {
-    if (!supabase) { setLoading(false); return }
-    let mounted = true
-    supabase.auth.getSession().then(({ data, error: sessionError }) => {
-      if (!mounted) return
-      if (sessionError) setError(sessionError.message)
-      setSession(data.session)
-      setLoading(false)
-    })
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (!mounted) return
-      setSession(nextSession)
-      if (!nextSession) setProfile(null)
-    })
-    return () => { mounted = false; listener.subscription.unsubscribe() }
-  }, [])
-
-  useEffect(() => {
-    if (!supabase || !session?.user) { setProfile(null); return }
-    let mounted = true
-    supabase.from('profiles').select('id, full_name, role, active').eq('id', session.user.id).single()
-      .then(({ data, error: profileError }) => {
-        if (!mounted) return
-        if (profileError) {
-          setError('Não foi possível carregar seu perfil. Confira se a migração SQL foi executada e se seu cadastro existe.')
-          return
-        }
-        setProfile(data as Profile)
-      })
-    return () => { mounted = false }
-  }, [session])
-
-  async function handleLogin(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!supabase) return
-    setSubmitting(true); setError('')
-    const { error: loginError } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
-    if (loginError) setError('Não foi possível entrar. Confira seu e-mail e sua senha.')
-    setSubmitting(false)
-  }
-
-  async function handleLogout() {
-    if (!supabase) return
-    await supabase.auth.signOut()
-    setPassword(''); setSettingsOpen(false)
-  }
-
-  if (loading) return <main className="center-screen"><LoaderCircle className="spin" size={28} /><span>Carregando Mega Escala...</span></main>
-
-  if (!isSupabaseConfigured || !supabase) return (
-    <main className="center-screen">
-      <section className="auth-card setup-card">
-        <Brand />
-        <span className="eyebrow">CONFIGURAÇÃO INICIAL</span>
-        <h1>Conecte seu ambiente</h1>
-        <p>Configure o arquivo <code>.env.local</code> com a URL do projeto e a chave Publishable do Supabase. Nunca use a senha do banco ou uma chave secret no navegador.</p>
-        <div className="setup-steps"><strong>Variáveis necessárias</strong><code>VITE_SUPABASE_URL</code><code>VITE_SUPABASE_PUBLISHABLE_KEY</code></div>
-      </section>
-      <Credit />
-    </main>
-  )
-
-  if (!session) return (
-    <main className="center-screen login-screen">
-      <section className="auth-card login-card">
-        <Brand />
-        <div className="login-heading">
-          <span className="eyebrow">MEGA CHURCH · ORGANIZAÇÃO E SERVIÇO</span>
-          <h1>Bem-vindo de volta.</h1>
-          <p>Entre para acompanhar sua escala e seus compromissos.</p>
-        </div>
-        <form onSubmit={handleLogin}>
-          <label htmlFor="email">E-mail</label>
-          <div className="input-wrap"><Mail size={18} /><input id="email" type="email" autoComplete="username" placeholder="seu@email.com" value={email} onChange={e => setEmail(e.target.value)} required /></div>
-          <label htmlFor="password">Senha</label>
-          <div className="input-wrap"><LockKeyhole size={18} /><input id="password" type="password" autoComplete="current-password" placeholder="Sua senha" value={password} onChange={e => setPassword(e.target.value)} required /></div>
-          {error && <p className="feedback error"><AlertCircle size={16} />{error}</p>}
-          <button className="primary-button" type="submit" disabled={submitting}>{submitting ? <LoaderCircle className="spin" size={18} /> : null}{submitting ? 'Entrando...' : 'Entrar no Mega Escala'}</button>
-        </form>
-        <p className="login-note">O acesso é fornecido pela liderança da igreja. Não há cadastro público.</p>
-      </section>
-      <Credit />
-    </main>
-  )
-
-  if (!profile) return (
-    <main className="center-screen"><section className="auth-card setup-card"><Brand /><LoaderCircle className="spin" size={24} /><h1>Preparando seu acesso</h1><p>Estamos consultando seu cadastro. Se esta tela continuar, confira se seu perfil foi criado no banco de dados.</p>{error && <p className="feedback error"><AlertCircle size={16} />{error}</p>}<button className="secondary-button" onClick={handleLogout}>Sair</button></section></main>
-  )
-
-  if (!profile.active) return <main className="center-screen"><section className="auth-card setup-card"><Brand /><h1>Acesso desativado</h1><p>Converse com a liderança da Mega Church para verificar seu acesso.</p><button className="secondary-button" onClick={handleLogout}>Sair</button></section></main>
-
-  const isLeader = profile.role === 'leader'
-  const navItems = isLeader ? [...volunteerNav, { label: 'Administração', icon: Settings }] : volunteerNav
-  const firstName = profile.full_name?.trim().split(' ')[0] || session.user.email?.split('@')[0] || 'bem-vindo'
-  const today = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date())
-
-  return (
-    <main className="dashboard-shell">
-      {mobileNavOpen && <button className="mobile-scrim" aria-label="Fechar menu" onClick={() => setMobileNavOpen(false)} />}
-      <aside className={`sidebar ${mobileNavOpen ? 'sidebar-open' : ''}`}>
-        <div className="sidebar-brand">
-          <button className="logo-placeholder" type="button" aria-label="Área reservada para o logotipo da igreja">
-            <Church size={30} />
-            <span>LOGOTIPO<br/>DA IGREJA</span>
-          </button>
-          <div className="brand-copy"><strong>Mega <em>Escala</em></strong><small>Servindo com excelência</small></div>
-        </div>
-        <div className="sidebar-divider" />
-        <nav className="main-nav" aria-label="Navegação principal">
-          {navItems.map(({ label, icon: Icon }) => (
-            <button key={label} className={`nav-link ${activePage === label ? 'active' : ''}`} onClick={() => { setActivePage(label); setMobileNavOpen(false) }}>
-              <Icon size={19} /><span>{label}</span>
-              {label === 'Notificações' && <i className="nav-dot" />}
-              {label === 'Administração' && <ChevronDown size={15} className="nav-chevron" />}
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-verse">
-          <Star size={15} />
-          <p>“Cada um exerça o dom que recebeu para servir os outros.”</p>
-          <span>1 Pedro 4:10</span>
-        </div>
-        <div className="sidebar-bottom"><span className="online-dot" /> Sistema conectado</div>
-      </aside>
-
-      <section className="workspace">
-        <header className="topbar">
-          <button className="mobile-menu-button icon-button" aria-label="Abrir menu" onClick={() => setMobileNavOpen(true)}><Menu size={20} /></button>
-          <div className="topbar-brand"><span className="eyebrow">MEGA CHURCH</span><strong>Mega <em>Escala</em></strong></div>
-          <div className="topbar-spacer" />
-          <div className="today-block"><CalendarDays size={18}/><span>{today}</span></div>
-          <div className="topbar-divider" />
-          <button className="icon-button notification-button" aria-label="Notificações" onClick={() => setActivePage('Notificações')}><Bell size={19}/></button>
-          <div className="settings-wrap">
-            <button className={`icon-button settings-button ${settingsOpen ? 'selected' : ''}`} aria-label="Configurações" title="Configurações" onClick={() => setSettingsOpen(v => !v)}><Cog size={21}/></button>
-            {settingsOpen && <><button className="dropdown-dismiss" aria-label="Fechar configurações" onClick={() => setSettingsOpen(false)} /><div className="settings-menu">
-              <div className="settings-menu-title"><Settings size={16}/> Administração</div>
-              {isLeader ? leaderActions.map(({ label, icon: Icon }) => <button key={label} className="settings-menu-item" onClick={() => { setActivePage('Administração'); setSettingsOpen(false) }}><Icon size={17}/><span>{label}</span><small>Em implantação</small></button>) : <div className="settings-readonly">As configurações administrativas são exclusivas do Líder.</div>}
-              <div className="menu-separator"/>
-              <button className="settings-menu-item logout-item" onClick={handleLogout}><LogOut size={17}/><span>Sair do sistema</span></button>
-            </div></>}
-          </div>
-          <button className="account-chip" onClick={() => setActivePage('Meu perfil')}><span className="avatar">{firstName.slice(0,1).toUpperCase()}</span><span className="account-name">{firstName}</span><ChevronDown size={14}/></button>
-        </header>
-
-        <div className="page-content">
-          <section className="hero-banner">
-            <div className="hero-glow" />
-            <div className="hero-copy"><span className="eyebrow">{isLeader ? 'ÁREA DE LIDERANÇA' : 'ORGANIZAÇÃO E SERVIÇO'}</span><h1>Olá, <span>{firstName}</span>.</h1><p>{isLeader ? 'Organize a equipe e prepare os próximos momentos de serviço.' : 'Sua dedicação faz parte de algo maior. Confira seus próximos compromissos.'}</p></div>
-            <div className="hero-art"><div className="hero-cross">✝</div><div className="hero-orbit"/></div>
-          </section>
-
-          {activePage === 'Painel principal' ? <>
-            <div className="section-heading"><div><span className="eyebrow">VISÃO GERAL</span><h2>Seu espaço de serviço</h2></div><span className="role-pill"><ShieldCheck size={14}/>{isLeader ? 'Líder' : 'Servo do Senhor'}</span></div>
-            <section className="feature-grid">
-              <button className="feature-card feature-primary" onClick={() => setActivePage('Minha escala')}><span className="feature-icon"><CalendarCheck size={27}/></span><div><h3>Minha escala</h3><p>Confira seus próximos eventos e compromissos.</p></div><span className="feature-link">Ver minha escala <ArrowRightLeft size={15}/></span></button>
-              <button className="feature-card" onClick={() => setActivePage('Escala geral')}><span className="feature-icon"><CalendarDays size={25}/></span><div><h3>Escala geral</h3><p>Consulte a programação da equipe.</p></div><span className="feature-arrow"><ChevronDown size={18}/></span></button>
-              <button className="feature-card" onClick={() => setActivePage('Notificações')}><span className="feature-icon"><Bell size={25}/></span><div><h3>Notificações</h3><p>Avisos e atualizações importantes.</p></div><span className="feature-arrow"><ChevronDown size={18}/></span></button>
-              <button className="feature-card" onClick={() => setActivePage('Meu perfil')}><span className="feature-icon"><UserRound size={25}/></span><div><h3>Meu perfil</h3><p>Seus dados, disponibilidade e preferências.</p></div><span className="feature-arrow"><ChevronDown size={18}/></span></button>
-            </section>
-            <section className="lower-grid">
-              <article className="panel upcoming-panel"><div className="panel-heading"><div><CalendarCheck size={18}/><h3>Próximos compromissos</h3></div><span className="panel-tag">MINHA AGENDA</span></div><div className="empty-state"><span className="empty-icon"><CalendarDays size={24}/></span><strong>Nenhum evento publicado ainda</strong><p>Quando a liderança publicar uma escala, seus compromissos aparecerão aqui.</p></div></article>
-              <article className="panel status-panel"><div className="panel-heading"><div><Activity size={18}/><h3>Central de atividade</h3></div></div><div className="activity-empty"><span className="activity-line"/><div><strong>Tudo pronto para começar</strong><p>As atualizações da sua equipe aparecerão neste espaço.</p></div></div><div className="panel-foot"><ShieldCheck size={15}/> Seus dados são protegidos por acesso individual.</div></article>
-            </section>
-          </> : <section className="panel page-placeholder"><span className="feature-icon"><ClipboardList size={27}/></span><span className="eyebrow">MEGA ESCALA</span><h2>{activePage}</h2><p>Esta área está sendo construída e será conectada às operações reais do sistema na próxima etapa.</p><button className="secondary-button" onClick={() => setActivePage('Painel principal')}>Voltar ao painel</button></section>}
-        </div>
-        <footer className="app-footer"><span>Mega Escala <small>v0.2 · MEGA CHURCH</small></span><span>Desenvolvido por Walmen Teodoro</span><span className="footer-secure"><ShieldCheck size={14}/> Ambiente protegido</span></footer>
-      </section>
-    </main>
-  )
-}
-
-function Brand() {
-  return <div className="brand-lockup"><div className="brand-mark"><Church size={25}/></div><div className="brand-copy"><span className="eyebrow">MEGA CHURCH</span><strong>Mega <em>Escala</em></strong></div></div>
-}
-
-function Credit() { return <p className="auth-credit">Desenvolvido por Walmen Teodoro</p> }
+function Brand(){return <div className="brand-lockup"><div className="brand-mark"><Church size={25}/></div><div className="brand-copy"><span className="eyebrow">MEGA CHURCH</span><strong>Mega <em>Escala</em></strong></div></div>}
+function Credit(){return <p className="auth-credit">Desenvolvido por Walmen Teodoro</p>}
