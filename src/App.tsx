@@ -75,7 +75,8 @@ export default function App(){
   if(!confirm('ATENÇÃO: todos os Líderes, Servos do Senhor, eventos, escalas, disponibilidades, qualificações, solicitações e notificações serão removidos. A conta admin será preservada. Continuar?'))return
   setBusy(true);setError('');setNotice('')
   try{
-   const result=await invokeAdmin({action:'reset_test_environment',current_password:resetAdminPassword,confirmation:resetConfirmation}) as {deleted_accounts?:number}
+   const result=await invokeAdmin({action:'reset_test_environment',current_password:resetAdminPassword,confirmation:resetConfirmation}) as {success?:boolean;deleted_accounts?:number;message?:string}
+   if(result.success===false)throw new Error(result.message||'A limpeza terminou com pendências de autenticação.')
    setResetAdminPassword('');setResetConfirmation('')
    setNotice(`Ambiente de testes limpo. ${result.deleted_accounts??0} conta(s) removida(s); o administrador principal foi preservado.`)
    await loadUsers()
