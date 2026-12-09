@@ -164,8 +164,10 @@ Deno.serve(async (req) => {
     if (actor.role !== "system_admin") return json({ error: "Apenas o administrador inicial pode concluir esta etapa." }, 403);
     const { count } = await admin.from("profiles").select("id", { count: "exact", head: true }).eq("role", "leader").eq("active", true);
     if (!count || count < 1) return json({ error: "Cadastre o primeiro Líder antes de encerrar o provisionamento." }, 409);
-    await admin.from("profiles").update({ active: false }).eq("id", actorId);
-    await admin.auth.admin.signOut(actorId, "global");
+    const { error: profileError } = await admin.from("profiles").update({ active: false }).eq("id", actorId);
+    if (profileError) return json({ error: "Não foi possível desativar o administrador inicial." }, 500);
+    const { error: banError } = await admin.auth.admin.updateUserById(actorId, { ban_duration: "876000h" });
+    if (banError) return json({ error: "O perfil foi desativado, mas não foi possível bloquear a sessão administrativa." }, 500);
     return json({ success: true, message: "Provisionamento encerrado. O Líder já pode administrar o sistema." });
   }
 
