@@ -48,6 +48,12 @@ export default function PublishedSchedules({userId,mode}:Props){
   const eventMap=new Map(events.map(e=>[e.id,e]))
   const positionMap=new Map(positions.map(p=>[p.id,p]))
   const grouped=new Map<string,DisplayRow>()
+  if(mode==='general'){
+   for(const p of positions){
+    const event=eventMap.get(p.event_id)
+    if(event)grouped.set(event.id+':'+p.id,{event,functionName:functionMap.get(p.function_id)??'Função',people:[]})
+   }
+  }
   for(const a of assignments){
    const p=positionMap.get(a.event_position_id),event=eventMap.get(a.event_id)
    if(!p||!event)continue
