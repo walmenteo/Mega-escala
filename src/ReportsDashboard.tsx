@@ -67,7 +67,7 @@ export default function ReportsDashboard(){
  const monthLabel=new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric'}).format(monthBounds(month).start)
  return <section className="reports-page">
   <div className="schedule-heading reports-heading"><div><span className="eyebrow">GESTÃO E ACOMPANHAMENTO</span><h2>Relatórios e indicadores</h2><p>Acompanhe a participação da equipe e a cobertura das escalas por mês.</p></div><button className="secondary-button schedule-refresh" onClick={load} disabled={loading}><RefreshCw size={15}/> Atualizar</button></div>
-  <div className="reports-filter"><label htmlFor="report-month">Período do relatório</label><input id="report-month" type="month" value={month} onChange={e=>setMonth(e.target.value)}/><span>Exibindo dados de {monthLabel}.</span></div>
+  <div className="reports-filter"><label htmlFor="report-month">Período do relatório</label><input id="report-month" type="month" value={month} onChange={e=>{if(e.target.value)setMonth(e.target.value)}}/><span>Exibindo dados de {monthLabel}.</span></div>
   {error&&<p className="feedback error">{error}</p>}
   {loading?<div className="empty-state"><RefreshCw className="spin" size={24}/><strong>Calculando indicadores...</strong></div>:<>
    <div className="report-kpis">
