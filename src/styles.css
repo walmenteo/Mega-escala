@@ -265,3 +265,9 @@ em{font-style:normal;color:var(--orange)}
   .brand-lockup .brand-copy .eyebrow{font-size:8px;letter-spacing:1px}
   .brand-lockup .brand-copy strong{font-size:16px;letter-spacing:-.55px;white-space:nowrap}
 }
+
+/* Atalhos de navegação da marca e da liderança */
+.topbar-home-link{border:0;padding:0;background:transparent;color:inherit;text-align:left;cursor:pointer}
+.topbar-home-link:hover strong{color:#f2b16d}
+.feature-schedule-admin{border-color:rgba(232,151,69,.48);background:radial-gradient(circle at 85% 15%,rgba(232,137,48,.16),transparent 55%),linear-gradient(145deg,#20180f,#11100f)}
+.feature-schedule-admin .feature-icon{background:rgba(232,137,48,.14);color:#f0a653}
