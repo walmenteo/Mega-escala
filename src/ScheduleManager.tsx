@@ -104,7 +104,7 @@ export default function ScheduleManager(){
    supabase.from('volunteer_recurring_rules').select('user_id,weekday,period,is_available'),
    supabase.from('volunteer_monthly_rules').select('user_id,day_pattern,period,is_available'),
    supabase.from('events').select('id,starts_at,ends_at'),
-   supabase.from('assignments').select('event_id,volunteer_id')
+   supabase.from('assignments').select('event_id,volunteer_id,event_position_id,status').in('status',['assigned','confirmed'])
   ])
   for(const r of [teamRes,qualRes,availRes,ruleRes,monthlyRes,allEventsRes,allAssignmentsRes])if(r.error)throw r.error
   const team=(teamRes.data??[]) as Person[], quals=(qualRes.data??[]) as {user_id:string;function_id:string;qualified:boolean}[], avail=(availRes.data??[]) as Availability[], rules=(ruleRes.data??[]) as RecurringRule[], monthlyRules=(monthlyRes.data??[]) as MonthlyRule[]
@@ -112,12 +112,17 @@ export default function ScheduleManager(){
   const eventDates=new Map<string,string>([...eventRowsById.entries()].map(([id,e])=>[id,e.starts_at]))
   const occupied=new Map<string,{starts_at:string;ends_at:string}[]>()
   const monthlyCount=new Map<string,number>(),lastDates=new Map<string,string[]>(),functionCount=new Map<string,number>()
-  for(const a of (allAssignmentsRes.data??[]) as {event_id:string;volunteer_id:string}[]){
+  const {data:historyPositions,error:historyPositionsError}=await supabase.from('event_positions').select('id,function_id')
+  if(historyPositionsError)throw historyPositionsError
+  const historicalFunctionByPosition=new Map(((historyPositions??[]) as {id:string;function_id:string}[]).map(p=>[p.id,p.function_id]))
+  for(const a of (allAssignmentsRes.data??[]) as {event_id:string;volunteer_id:string;event_position_id:string;status:string}[]){
    const d=eventDates.get(a.event_id);const interval=eventRowsById.get(a.event_id);if(!d||!interval)continue
    const intervals=occupied.get(a.volunteer_id)??[];intervals.push(interval);occupied.set(a.volunteer_id,intervals)
    const key=d.slice(0,7),countKey=a.volunteer_id+':'+key
    monthlyCount.set(countKey,(monthlyCount.get(countKey)??0)+1)
    const day=d.slice(0,10),dates=lastDates.get(a.volunteer_id)??[];dates.push(day);lastDates.set(a.volunteer_id,dates)
+   const fnId=historicalFunctionByPosition.get(a.event_position_id)
+   if(fnId){const fnKey=a.volunteer_id+':'+fnId;functionCount.set(fnKey,(functionCount.get(fnKey)??0)+1)}
   }
   const qualified=new Set(quals.map(q=>q.user_id+':'+q.function_id))
   const newRows: {event_id:string;event_position_id:string;volunteer_id:string;slot_number:number;assigned_by:string|null}[]=[]
@@ -126,14 +131,15 @@ export default function ScheduleManager(){
   for(const ev of ordered){
    const {data:posData,error:posError}=await supabase.from('event_positions').select('id,function_id,required_slots,priority').eq('event_id',ev.id).order('priority')
    if(posError)throw posError
-   const {data:existingData,error:existingError}=await supabase.from('assignments').select('event_position_id,slot_number,volunteer_id').eq('event_id',ev.id)
+   const {data:existingData,error:existingError}=await supabase.from('assignments').select('event_position_id,slot_number,volunteer_id,status').eq('event_id',ev.id)
    if(existingError)throw existingError
-   const existing=(existingData??[]) as {event_position_id:string;slot_number:number;volunteer_id:string}[]
-   const used=new Set(existing.map(a=>a.volunteer_id))
+   const existing=(existingData??[]) as {event_position_id:string;slot_number:number;volunteer_id:string;status:string}[]
+   const activeExisting=existing.filter(a=>['assigned','confirmed'].includes(a.status))
+   const used=new Set(activeExisting.map(a=>a.volunteer_id))
    const date=new Date(ev.starts_at),day=dateKey(date),weekday=date.getDay(),period=periodFor(date),month=day.slice(0,7),dayNumber=Number(day.slice(8,10)),dayPattern=dayNumber%2===0?'even':'odd'
    for(const p of (posData??[]) as {id:string;function_id:string;required_slots:number;priority:number}[]){
     for(let slot=1;slot<=p.required_slots;slot++){
-     if(existing.some(a=>a.event_position_id===p.id&&a.slot_number===slot))continue
+     if(activeExisting.some(a=>a.event_position_id===p.id&&a.slot_number===slot))continue
      const candidates=team.filter(person=>{
       if(used.has(person.id)||!qualified.has(person.id+':'+p.function_id))return false
       if((monthlyCount.get(person.id+':'+month)??0)>=(person.max_monthly_assignments??4))return false
@@ -153,9 +159,12 @@ export default function ScheduleManager(){
        const prior=lastDates.get(person.id)??[]
        const consecutive=person.avoid_consecutive_days!==false&&prior.some(d=>dayDistance(d,day)===1)?80:0
        const sameRole=functionCount.get(person.id+':'+p.function_id)??0
-       return count*100+consecutive+sameRole*20
+       const lastService=prior.length?Math.max(...prior.map(d=>new Date(d+'T12:00:00').getTime())):0
+       const daysSinceLast=lastService?Math.max(0,(new Date(day+'T12:00:00').getTime()-lastService)/86400000):999
+       const recentService=daysSinceLast<=14?25:0
+       return count*100+consecutive+sameRole*45+recentService
       }
-      return score(a)-score(b)||a.full_name.localeCompare(b.full_name)
+      return score(a)-score(b)||((`${ev.id}:${a.id}`).split('').reduce((n,ch)=>((n*31)+ch.charCodeAt(0))>>>0,7)-(`${ev.id}:${b.id}`).split('').reduce((n,ch)=>((n*31)+ch.charCodeAt(0))>>>0,7))
      })
      const chosen=candidates[0]
      if(!chosen)continue
@@ -183,7 +192,7 @@ export default function ScheduleManager(){
   for(const ev of rows){
    const [{data:pos},{data:ass}]=await Promise.all([
     supabase.from('event_positions').select('id,required_slots').eq('event_id',ev.id),
-    supabase.from('assignments').select('event_position_id').eq('event_id',ev.id)
+    supabase.from('assignments').select('event_position_id,status').eq('event_id',ev.id).in('status',['assigned','confirmed'])
    ])
    for(const p of pos??[])missing+=Math.max(0,p.required_slots-(ass??[]).filter(a=>a.event_position_id===p.id).length)
   }
