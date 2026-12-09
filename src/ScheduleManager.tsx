@@ -249,8 +249,8 @@ export default function ScheduleManager(){
   if(functions.some(f=>f.name.trim().toLocaleLowerCase('pt-BR')===name.toLocaleLowerCase('pt-BR'))){setError('Já existe uma função com esse nome.');return}
   setSavingFunction(true);setError('');setNotice('')
   const nextOrder=Math.max(0,...functions.map(f=>f.display_order||0))+1
-  const {error:e}=await supabase.from('church_functions').insert({name,description:null,active:true,display_order:nextOrder})
-  if(e)setError('Não foi possível cadastrar a função: '+e.message)
+  const {error:insertError}=await supabase.from('church_functions').insert({name,description:null,active:true,display_order:nextOrder})
+  if(insertError)setError('Não foi possível cadastrar a função: '+insertError.message)
   else{setNewFunctionName('');setNotice('Função cadastrada. Agora marque as qualificações da equipe.');await loadBase()}
   setSavingFunction(false)
  }
