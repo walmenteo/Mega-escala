@@ -24,6 +24,9 @@ jobs:
         run: npm install
       - name: Verificar TypeScript e gerar build
         run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
       - name: Preparar pacote para Cloudflare Pages
         uses: actions/upload-artifact@v4
         with:
