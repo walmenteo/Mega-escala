@@ -107,7 +107,7 @@ export default function ScheduleManager(){
    supabase.from('assignments').select('event_id,volunteer_id')
   ])
   for(const r of [teamRes,qualRes,availRes,ruleRes,monthlyRes,allEventsRes,allAssignmentsRes])if(r.error)throw r.error
-  const team=(teamRes.data??[]) as Person[], quals=(qualRes.data??[]) as Qualification[], avail=(availRes.data??[]) as Availability[], rules=(ruleRes.data??[]) as RecurringRule[], monthlyRules=(monthlyRes.data??[]) as MonthlyRule[]
+  const team=(teamRes.data??[]) as Person[], quals=(qualRes.data??[]) as {user_id:string;function_id:string;qualified:boolean}[], avail=(availRes.data??[]) as Availability[], rules=(ruleRes.data??[]) as RecurringRule[], monthlyRules=(monthlyRes.data??[]) as MonthlyRule[]
   const eventRowsById=new Map<string,{starts_at:string;ends_at:string}>(((allEventsRes.data??[]) as {id:string;starts_at:string;ends_at:string}[]).map(e=>[e.id,{starts_at:e.starts_at,ends_at:e.ends_at}]))
   const eventDates=new Map<string,string>([...eventRowsById.entries()].map(([id,e])=>[id,e.starts_at]))
   const occupied=new Map<string,{starts_at:string;ends_at:string}[]>()
