@@ -31,6 +31,7 @@ const leaderActions = [
   { label: 'Editar cadastros', icon: UserRound },
   { label: 'Redefinir senha', icon: LockKeyhole },
   { label: 'Ativar / desativar', icon: Activity },
+  { label: 'Excluir usuário', icon: UserRound },
   { label: 'Funções e qualificações', icon: ShieldCheck },
   { label: 'Configurações do sistema', icon: SlidersHorizontal },
 ]
