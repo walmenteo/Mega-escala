@@ -79,7 +79,8 @@ export default function App(){
     const canvas=document.createElement('canvas');canvas.width=size;canvas.height=size
     const context=canvas.getContext('2d')
     if(!context)throw new Error('Não foi possível preparar os ícones do aplicativo.')
-    context.fillStyle='#DE4F30'\n    context.fillRect(0,0,size,size)
+    context.fillStyle='#DE4F30'
+    context.fillRect(0,0,size,size)
     const scale=Math.min(size*0.96/cropWidth,size*0.96/cropHeight)
     const width=cropWidth*scale,height=cropHeight*scale
     context.drawImage(sourceCanvas,minX,minY,cropWidth,cropHeight,(size-width)/2,(size-height)/2,width,height)
