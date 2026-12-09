@@ -73,6 +73,15 @@ Deno.serve(async (req) => {
   if (userError || !userData.user) return json({ error: "Sessão inválida." }, 401);
 
   const actorId = userData.user.id;
+  if (action === "complete_password_change") {
+    const newPassword = String(body.new_password ?? "");
+    if (newPassword.length < 10) return json({ error: "A nova senha deve ter pelo menos 10 caracteres." }, 400);
+    const { error: passwordError } = await admin.auth.admin.updateUserById(actorId, { password: newPassword });
+    if (passwordError) return json({ error: passwordError.message }, 400);
+    const { error: profileError } = await admin.from("profiles").update({ must_change_password: false }).eq("id", actorId);
+    if (profileError) return json({ error: "Senha alterada, mas não foi possível atualizar o estado do perfil." }, 500);
+    return json({ success: true });
+  }
   const { data: actor, error: actorError } = await admin.from("profiles")
     .select("id, role, active").eq("id", actorId).single();
   if (actorError || !actor?.active || !["leader", "system_admin"].includes(actor.role)) {
