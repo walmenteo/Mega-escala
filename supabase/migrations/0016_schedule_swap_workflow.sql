@@ -31,6 +31,7 @@ begin
   select * into v_a from public.assignments where id=p_requester_assignment_id for update;
   select * into v_b from public.assignments where id=p_recipient_assignment_id for update;
   if not found or v_a.id is null or v_b.id is null then raise exception 'Uma das escalas não existe mais.'; end if;
+  if not exists(select 1 from public.profiles where id=v_uid and active=true and role='volunteer') then raise exception 'Somente Servos ativos podem solicitar trocas.'; end if;
   if v_a.volunteer_id<>v_uid then raise exception 'Você só pode oferecer uma escala que está no seu nome.'; end if;
   if v_b.volunteer_id=v_uid then raise exception 'A outra escala precisa pertencer a outro Servo.'; end if;
   if v_a.status not in ('assigned','confirmed') or v_b.status not in ('assigned','confirmed') then raise exception 'Uma das escalas já não está disponível para troca.'; end if;
@@ -41,7 +42,7 @@ begin
     raise exception 'Só é possível trocar escalas futuras já publicadas.';
   end if;
   if not exists(select 1 from public.profiles where id=v_b.volunteer_id and active=true and role='volunteer') then raise exception 'O destinatário não está ativo como Servo.'; end if;
-  if exists(select 1 from public.swap_requests where requester_assignment_id in (v_a.id,v_b.id) or recipient_assignment_id in (v_a.id,v_b.id) and status='pending') then
+  if exists(select 1 from public.swap_requests where status='pending' and (requester_assignment_id in (v_a.id,v_b.id) or recipient_assignment_id in (v_a.id,v_b.id))) then
     raise exception 'Uma dessas escalas já possui uma solicitação de troca pendente.';
   end if;
 
