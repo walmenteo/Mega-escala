@@ -10,6 +10,7 @@ type Assignment = { id:string; event_id:string; event_position_id:string; volunt
 type Qualification = { user_id:string; function_id:string; qualified:boolean }
 type Availability = { user_id:string; available_date:string; period:string; is_available:boolean }
 type RecurringRule = { user_id:string; weekday:number; period:string; is_available:boolean }
+type MonthlyRule = { user_id:string; day_pattern:'even'|'odd'; period:string; is_available:boolean }
 type RecurrencePattern = { id:string; title:string; start:string; end:string; weekdays:number[] }
 
 const weekdayOptions=[{value:0,label:'Dom'},{value:1,label:'Seg'},{value:2,label:'Ter'},{value:3,label:'Qua'},{value:4,label:'Qui'},{value:5,label:'Sex'},{value:6,label:'Sáb'}]
@@ -38,7 +39,7 @@ export default function ScheduleManager(){
  const [busy,setBusy]=useState(false)
  const [error,setError]=useState('')
  const [notice,setNotice]=useState('')
- const [newFunction,setNewFunction]=useState('')
+ const [functionSlots,setFunctionSlots]=useState<Record<string,number>>({})
  const [showQualifications,setShowQualifications]=useState(true)
 
  const loadBase=useCallback(async()=>{
@@ -56,6 +57,7 @@ export default function ScheduleManager(){
   if(qu.error){setError('Não foi possível carregar as qualificações: '+qu.error.message);return}
   setEvents((ev.data??[]) as EventRow[])
   setFunctions((fn.data??[]) as ChurchFunction[])
+   setFunctionSlots(old=>Object.fromEntries(((fn.data??[]) as ChurchFunction[]).map(f=>[f.id,old[f.id]??1])))
   setPeople((pr.data??[]) as Person[])
   setQualifications((qu.data??[]) as Qualification[])
  },[])
@@ -100,16 +102,17 @@ export default function ScheduleManager(){
  }
  async function generateAssignments(eventRows:EventRow[]){
   if(!supabase||!eventRows.length)return
-  const [teamRes,qualRes,availRes,ruleRes,allEventsRes,allAssignmentsRes]=await Promise.all([
+  const [teamRes,qualRes,availRes,ruleRes,monthlyRes,allEventsRes,allAssignmentsRes]=await Promise.all([
    supabase.from('profiles').select('id,full_name,role,active,max_monthly_assignments,avoid_consecutive_days').eq('active',true).eq('role','volunteer'),
    supabase.from('volunteer_qualifications').select('user_id,function_id,qualified').eq('qualified',true),
    supabase.from('volunteer_availability').select('user_id,available_date,period,is_available'),
    supabase.from('volunteer_recurring_rules').select('user_id,weekday,period,is_available'),
+   supabase.from('volunteer_monthly_rules').select('user_id,day_pattern,period,is_available'),
    supabase.from('events').select('id,starts_at,ends_at'),
    supabase.from('assignments').select('event_id,volunteer_id')
   ])
-  for(const r of [teamRes,qualRes,availRes,ruleRes,allEventsRes,allAssignmentsRes])if(r.error)throw r.error
-  const team=(teamRes.data??[]) as Person[], quals=(qualRes.data??[]) as Qualification[], avail=(availRes.data??[]) as Availability[], rules=(ruleRes.data??[]) as RecurringRule[]
+  for(const r of [teamRes,qualRes,availRes,ruleRes,monthlyRes,allEventsRes,allAssignmentsRes])if(r.error)throw r.error
+  const team=(teamRes.data??[]) as Person[], quals=(qualRes.data??[]) as Qualification[], avail=(availRes.data??[]) as Availability[], rules=(ruleRes.data??[]) as RecurringRule[], monthlyRules=(monthlyRes.data??[]) as MonthlyRule[]
   const eventRowsById=new Map<string,{starts_at:string;ends_at:string}>(((allEventsRes.data??[]) as {id:string;starts_at:string;ends_at:string}[]).map(e=>[e.id,{starts_at:e.starts_at,ends_at:e.ends_at}]))
   const eventDates=new Map<string,string>([...eventRowsById.entries()].map(([id,e])=>[id,e.starts_at]))
   const occupied=new Map<string,{starts_at:string;ends_at:string}[]>()
@@ -132,7 +135,7 @@ export default function ScheduleManager(){
    if(existingError)throw existingError
    const existing=(existingData??[]) as {event_position_id:string;slot_number:number;volunteer_id:string}[]
    const used=new Set(existing.map(a=>a.volunteer_id))
-   const date=new Date(ev.starts_at),day=dateKey(date),weekday=date.getDay(),period=periodFor(date),month=day.slice(0,7)
+   const date=new Date(ev.starts_at),day=dateKey(date),weekday=date.getDay(),period=periodFor(date),month=day.slice(0,7),dayNumber=Number(day.slice(8,10)),dayPattern=dayNumber%2===0?'even':'odd'
    for(const p of (posData??[]) as {id:string;function_id:string;required_slots:number;priority:number}[]){
     for(let slot=1;slot<=p.required_slots;slot++){
      if(existing.some(a=>a.event_position_id===p.id&&a.slot_number===slot))continue
@@ -145,7 +148,9 @@ export default function ScheduleManager(){
       if(specific.length&&specific.some(a=>!a.is_available))return false
       const recurring=rules.filter(r=>r.user_id===person.id&&r.weekday===weekday&&(r.period==='all_day'||r.period===period))
       if(recurring.length&&recurring.some(r=>!r.is_available))return false
-      return true
+       const monthly=monthlyRules.filter(r=>r.user_id===person.id&&r.day_pattern===dayPattern&&(r.period==='all_day'||r.period===period))
+       if(monthly.length&&monthly.some(r=>!r.is_available))return false
+       return true
      })
      candidates.sort((a,b)=>{
       const score=(person:Person)=>{
@@ -193,6 +198,7 @@ export default function ScheduleManager(){
   e.preventDefault();if(!supabase)return
   if(!title.trim()||!start||!end){setError('Preencha o nome e os horários.');return}
   if(end<=start){setError('O horário de término precisa ser posterior ao início.');return}
+  if(!functions.some(f=>(functionSlots[f.id]??0)>0)){setError('Selecione ao menos uma função e a quantidade de vagas.');return}
   let specs:{date:string;title:string;start:string;end:string}[]
   try{specs=buildEventSpecs()}catch(err){setError(err instanceof Error?err.message:'Datas inválidas.');return}
   if(!specs.length){setError('Selecione pelo menos um dia da semana ou uma data avulsa.');return}
@@ -203,7 +209,8 @@ export default function ScheduleManager(){
    const rows=specs.map(s=>({title:s.title,description:description.trim()||null,starts_at:new Date(s.date+'T'+s.start+':00').toISOString(),ends_at:new Date(s.date+'T'+s.end+':00').toISOString(),created_by:auth.user?.id??null}))
    const {data:created,error:e1}=await supabase.from('events').insert(rows).select('id,title,description,starts_at,ends_at,status')
    if(e1)throw e1
-   const allPositions=(created??[]).flatMap(ev=>functions.map(f=>({event_id:ev.id,function_id:f.id,required_slots:1,priority:f.display_order||100})))
+   const selectedFunctions=functions.filter(f=>(functionSlots[f.id]??0)>0)
+    const allPositions=(created??[]).flatMap(ev=>selectedFunctions.map(f=>({event_id:ev.id,function_id:f.id,required_slots:functionSlots[f.id]??1,priority:f.display_order||100})))
    if(allPositions.length){const {error:e2}=await supabase.from('event_positions').insert(allPositions);if(e2)throw e2}
    const generated=await generateAssignments((created??[]) as EventRow[])
    setTitle('');setDescription('');setExtraDates([]);setExtraPatterns([]);setNotice(`${specs.length} evento(s) criado(s); ${generated?.assigned??0} pessoa(s) escalada(s) automaticamente. ${generated?.missing??0} vaga(s) continuam abertas.`)
@@ -224,14 +231,6 @@ export default function ScheduleManager(){
   setPositions(old=>old.map(p=>p.id===position.id?{...p,required_slots:qty}:p))
   const {error:e}=await supabase.from('event_positions').update({required_slots:qty}).eq('id',position.id)
   if(e){setError('Não foi possível salvar a quantidade de vagas: '+e.message);await loadSelected(selected)}
- }
- async function addFunction(formEvent:FormEvent){
-  formEvent.preventDefault();if(!supabase||!newFunction.trim())return
-  setBusy(true);setError('')
-  const {error:insertError}=await supabase.from('church_functions').insert({name:newFunction.trim(),display_order:functions.length+1})
-  if(insertError)setError('Não foi possível cadastrar a função: '+insertError.message)
-  else{setNewFunction('');setNotice('Função adicionada. Ela ficará disponível para os próximos eventos.');await loadBase()}
-  setBusy(false)
  }
  async function toggleQualification(personId:string,functionId:string,checked:boolean){
   if(!supabase)return
@@ -274,7 +273,7 @@ export default function ScheduleManager(){
      <div className="schedule-two"><div><label>Início</label><input type="time" value={start} onChange={e=>setStart(e.target.value)} required/></div><div><label>Término</label><input type="time" value={end} onChange={e=>setEnd(e.target.value)} required/></div></div>
      <button className="primary-button" disabled={busy}>{busy?'Gerando eventos e escala...':'Criar eventos e gerar escala automaticamente'}</button>
     </form>
-    <div className="schedule-function-box"><strong>Funções disponíveis</strong><p>As funções e vagas são aplicadas aos novos eventos. Ajuste as quantidades depois, se necessário.</p><form onSubmit={addFunction}><input value={newFunction} onChange={e=>setNewFunction(e.target.value)} placeholder="Nova função (ex.: Som)" required/><button className="secondary-button" disabled={busy}>Adicionar</button></form><div className="function-chips">{functions.map(f=><span key={f.id}>{f.name}</span>)}</div></div>
+    <div className="schedule-function-box"><strong>Quais funções este evento precisa?</strong><p>Marque somente as posições necessárias e informe quantas pessoas serão escaladas em cada uma.</p><div className="function-choice-grid">{functions.map(f=><label className="function-choice" key={f.id}><input type="checkbox" checked={(functionSlots[f.id]??0)>0} onChange={e=>setFunctionSlots(old=>({...old,[f.id]:e.target.checked?Math.max(1,old[f.id]??1):0}))}/><span>{f.name}</span><input aria-label={"Quantidade de vagas para "+f.name} type="number" min="1" max="30" disabled={(functionSlots[f.id]??0)===0} value={Math.max(1,functionSlots[f.id]??1)} onChange={e=>setFunctionSlots(old=>({...old,[f.id]:Math.max(1,Math.min(30,Number(e.target.value)||1))}))}/></label>)}</div></div>
    </section>
    <section className="panel schedule-events"><div className="schedule-section-title"><ClipboardList size={19}/><div><strong>Eventos cadastrados</strong><small>{events.length} evento(s) no sistema</small></div></div>
     {events.length===0?<div className="empty-state"><CalendarPlus size={25}/><strong>Nenhum evento cadastrado</strong><p>Crie o primeiro evento para começar a montar a escala.</p></div>:<div className="event-list">{events.map(ev=><button key={ev.id} className={'event-item '+(selected===ev.id?'selected':'')} onClick={()=>setSelected(ev.id)}><span className="event-date">{new Date(ev.starts_at).toLocaleDateString('pt-BR',{day:'2-digit',month:'short'})}</span><span className="event-info"><strong>{ev.title}</strong><small>{new Date(ev.starts_at).toLocaleString('pt-BR',{weekday:'short',hour:'2-digit',minute:'2-digit'})} · {ev.status==='published'?'Publicado':ev.status==='draft'?'Rascunho':'Cancelado'}</small></span></button>)}</div>}
