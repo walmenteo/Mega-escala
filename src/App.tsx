@@ -63,15 +63,26 @@ export default function App(){
   setLogoBusy(true);setLogoMessage('')
   try{
    const bitmap=await createImageBitmap(file)
+   const sourceCanvas=document.createElement('canvas');sourceCanvas.width=bitmap.width;sourceCanvas.height=bitmap.height
+   const sourceContext=sourceCanvas.getContext('2d',{willReadFrequently:true})
+   if(!sourceContext)throw new Error('Não foi possível preparar a imagem do logotipo.')
+   sourceContext.drawImage(bitmap,0,0)
+   const pixels=sourceContext.getImageData(0,0,bitmap.width,bitmap.height).data
+   let minX=bitmap.width,minY=bitmap.height,maxX=-1,maxY=-1
+   for(let y=0;y<bitmap.height;y++)for(let x=0;x<bitmap.width;x++){
+    if(pixels[(y*bitmap.width+x)*4+3]>8){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y)}
+   }
+   if(maxX<minX||maxY<minY)throw new Error('A imagem enviada está totalmente transparente.')
+   const cropWidth=maxX-minX+1,cropHeight=maxY-minY+1
    const iconFiles:[number,string][]=[[192,'pwa-icon-192.png'],[512,'pwa-icon-512.png'],[180,'pwa-icon-180.png']]
    for(const [size,path] of iconFiles){
     const canvas=document.createElement('canvas');canvas.width=size;canvas.height=size
     const context=canvas.getContext('2d')
     if(!context)throw new Error('Não foi possível preparar os ícones do aplicativo.')
-    context.fillStyle='#090909';context.fillRect(0,0,size,size)
-    const scale=Math.min(size*0.78/bitmap.width,size*0.78/bitmap.height)
-    const width=bitmap.width*scale,height=bitmap.height*scale
-    context.drawImage(bitmap,(size-width)/2,(size-height)/2,width,height)
+    context.clearRect(0,0,size,size)
+    const scale=Math.min(size*0.96/cropWidth,size*0.96/cropHeight)
+    const width=cropWidth*scale,height=cropHeight*scale
+    context.drawImage(sourceCanvas,minX,minY,cropWidth,cropHeight,(size-width)/2,(size-height)/2,width,height)
     const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(result=>result?resolve(result):reject(new Error('Falha ao gerar um ícone PNG.')),'image/png'))
     const {error:iconError}=await supabase.storage.from('church-branding').upload(path,blob,{upsert:true,contentType:'image/png',cacheControl:'60'})
     if(iconError)throw iconError
