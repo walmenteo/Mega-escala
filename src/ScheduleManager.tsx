@@ -90,15 +90,18 @@ export default function ScheduleManager(){
    supabase.from('volunteer_qualifications').select('user_id,function_id,qualified').eq('qualified',true),
    supabase.from('volunteer_availability').select('user_id,available_date,period,is_available'),
    supabase.from('volunteer_recurring_rules').select('user_id,weekday,period,is_available'),
-   supabase.from('events').select('id,starts_at'),
+   supabase.from('events').select('id,starts_at,ends_at'),
    supabase.from('assignments').select('event_id,volunteer_id')
   ])
   for(const r of [teamRes,qualRes,availRes,ruleRes,allEventsRes,allAssignmentsRes])if(r.error)throw r.error
   const team=(teamRes.data??[]) as Person[], quals=(qualRes.data??[]) as Qualification[], avail=(availRes.data??[]) as Availability[], rules=(ruleRes.data??[]) as RecurringRule[]
-  const eventDates=new Map<string,string>(((allEventsRes.data??[]) as {id:string;starts_at:string}[]).map(e=>[e.id,e.starts_at]))
+  const eventRowsById=new Map<string,{starts_at:string;ends_at:string}>(((allEventsRes.data??[]) as {id:string;starts_at:string;ends_at:string}[]).map(e=>[e.id,{starts_at:e.starts_at,ends_at:e.ends_at}]))
+  const eventDates=new Map<string,string>([...eventRowsById.entries()].map(([id,e])=>[id,e.starts_at]))
+  const occupied=new Map<string,{starts_at:string;ends_at:string}[]>()
   const monthlyCount=new Map<string,number>(),lastDates=new Map<string,string[]>(),functionCount=new Map<string,number>()
   for(const a of (allAssignmentsRes.data??[]) as {event_id:string;volunteer_id:string}[]){
-   const d=eventDates.get(a.event_id);if(!d)continue
+   const d=eventDates.get(a.event_id);const interval=eventRowsById.get(a.event_id);if(!d||!interval)continue
+   const intervals=occupied.get(a.volunteer_id)??[];intervals.push(interval);occupied.set(a.volunteer_id,intervals)
    const key=d.slice(0,7),countKey=a.volunteer_id+':'+key
    monthlyCount.set(countKey,(monthlyCount.get(countKey)??0)+1)
    const day=d.slice(0,10),dates=lastDates.get(a.volunteer_id)??[];dates.push(day);lastDates.set(a.volunteer_id,dates)
@@ -120,6 +123,8 @@ export default function ScheduleManager(){
      if(existing.some(a=>a.event_position_id===p.id&&a.slot_number===slot))continue
      const candidates=team.filter(person=>{
       if(used.has(person.id)||!qualified.has(person.id+':'+p.function_id))return false
+      const busyIntervals=occupied.get(person.id)??[]
+      if(busyIntervals.some(x=>new Date(ev.starts_at)<new Date(x.ends_at)&&new Date(ev.ends_at)>new Date(x.starts_at)))return false
       const specific=avail.filter(a=>a.user_id===person.id&&a.available_date===day&&(a.period==='all_day'||a.period===period))
       if(specific.length&&specific.some(a=>!a.is_available))return false
       const recurring=rules.filter(r=>r.user_id===person.id&&r.weekday===weekday&&(r.period==='all_day'||r.period===period))
@@ -140,6 +145,7 @@ export default function ScheduleManager(){
      if(!chosen)continue
      newRows.push({event_id:ev.id,event_position_id:p.id,volunteer_id:chosen.id,slot_number:slot,assigned_by:auth.user?.id??null})
      used.add(chosen.id)
+     const intervals=occupied.get(chosen.id)??[];intervals.push({starts_at:ev.starts_at,ends_at:ev.ends_at});occupied.set(chosen.id,intervals)
      const countKey=chosen.id+':'+month
      monthlyCount.set(countKey,(monthlyCount.get(countKey)??0)+1)
      const dates=lastDates.get(chosen.id)??[];dates.push(day);lastDates.set(chosen.id,dates)
